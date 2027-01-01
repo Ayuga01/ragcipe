@@ -8,7 +8,7 @@ import RecipeGrid from './RecipeGrid';
  * `head` goes above the cards, and `renderAction` draws one recipe's button.
  */
 export default function RecipeCollection({
-  items, basePath, backLabel, head, renderAction, showMissing = false, checks, setChecks, deal,
+  items, basePath, backLabel, head, renderAction, showMissing = false, profile, checks, setChecks, deal,
 }) {
   const { recipeId } = useParams();
   const [chats, setChats] = useState({});
@@ -31,6 +31,7 @@ export default function RecipeCollection({
       basePath={basePath}
       backLabel={backLabel}
       showMissing={showMissing}
+      profile={profile}
       action={renderAction(open)}
       checks={checks[id]}
       setCheck={(text, value) => setChecks((all) => ({ ...all, [id]: { ...all[id], [text]: value } }))}
