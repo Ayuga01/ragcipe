@@ -125,6 +125,8 @@ input[type='range']:active::-webkit-slider-thumb {
 .spice {
   position: relative;
   display: flex;
+  cursor: pointer;
+  touch-action: pan-y;
 }
 
 .spice svg {
@@ -143,12 +145,13 @@ input[type='range']:active::-webkit-slider-thumb {
   scale: 1;
 }
 
-/* The slider sits over the chillies, so they can be tapped, dragged or keyed. */
+/* Only for the keyboard and screen readers: its five stops don't line up with four chillies. */
 .spice input {
   position: absolute;
   inset: 0;
   height: 100%;
   opacity: 0;
+  pointer-events: none;
 }
 
 .spice:focus-within:has(:focus-visible) {
