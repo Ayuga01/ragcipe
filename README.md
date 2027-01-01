@@ -43,6 +43,8 @@ ADMIN_TOKEN=...
 
 The models can be changed with `GEMINI_MAIN_MODEL` (recipes, swaps and chat), `GEMINI_FAST_MODEL` (photos and web results) and `GEMINI_BACKUP_MODEL`; the defaults are in `app/config.py`.
 
+To control costs, each visitor can make 10 searches, 20 photo reads and 30 chat questions an hour (30 searches a day), and the whole site 100 searches a day. Change these with `LIMIT_SEARCHES_PER_HOUR`, `SITE_SEARCHES_PER_DAY` and the other limits in `app/config.py`. Counts are kept in memory and start again when the server restarts, so also set a spending cap in Google AI Studio.
+
 For a new Supabase project, run `supabase_schema.sql` in its SQL editor first.
 
 Run the API:

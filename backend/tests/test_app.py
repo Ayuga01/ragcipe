@@ -10,6 +10,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
 import import_recipes
+from app import limits
 from app.agents import llm
 from app.agents.nodes import (
     image_analysis,
@@ -21,7 +22,8 @@ from app.agents.nodes import (
 from app.agents.nodes.recipe_retrieval import _build_metadata_filter
 from app.api import routes
 from app.config import settings
-from app.dietary import risky_advice, step_violations, violations
+from app.dietary import step_violations, violations
+from app.limits import MAX_BODY_BYTES, limiter
 from app.main import app
 from app.models.schemas import DietaryProfile, RecipeChatRequest
 from app.services.ingestion import recipes_to_documents
@@ -143,30 +145,23 @@ class DietaryTests(unittest.TestCase):
             with patch.object(recipe_chat, "ask", return_value=answer) as ask:
                 return recipe_chat.recipe_chat_agent(request)["answer"], ask.call_args[0][0][0].content
 
-        answer, prompt = chat("Finish with butter.", {"allergies": ["dairy"]})
-        self.assertIn("allergic to dairy", prompt)
-        self.assertIn("mentions butter", answer)
-        self.assertEqual(chat("Use oil instead of butter.", {"allergies": ["dairy"]})[0],
-                         "Use oil instead of butter.")
-        self.assertEqual(chat("Finish with butter.", {})[0], "Finish with butter.")
+        def reply(answer, *foods):
+            return json.dumps({"answer": answer, "foods": foods})
 
-    def test_chat_warnings_are_not_mistaken_for_suggestions(self):
-        profile = {"allergies": ["dairy", "gluten", "shellfish"]}
-        for answer, risky in [
-            ("You should avoid adding parmesan to this.", []),
-            ("Regular wheat pasta contains gluten, which conflicts with your allergy.", []),
-            ("Butter is not safe for you.", []),
-            ("Cook the pasta for longer.", []),  # the recipe lists gluten-free pasta
-            ("Avoid cream, and stir in butter.", ["butter"]),
-            ("Avoid cream and use butter.", ["butter"]),
-            ("Avoid overcooking the shrimp.", ["shrimp"]),
-            ("You are allergic to dairy. A little butter is fine.", ["butter"]),
-            ("Don't forget the butter.", ["butter"]),
-        ]:
-            with self.subTest(answer=answer):
-                self.assertEqual(risky_advice(answer, ["200 g gluten-free pasta"], profile), risky)
-        # If the recipe itself is unsafe, its ingredients are still pointed out.
-        self.assertEqual(risky_advice("Melt the butter.", ["butter"], profile), ["butter"])
+        dairy = {"allergies": ["dairy"]}
+        answer, prompt = chat(reply("Finish with butter.", "butter", "basil"), dairy)
+        self.assertIn("allergic to dairy", prompt)
+        self.assertIn("it suggests butter. Make sure", answer)
+        # An allergen the name doesn't give away.
+        answer, _ = chat(reply("Add oyster sauce.", "oyster sauce"), {"allergies": ["soy"]})
+        self.assertIn("it suggests oyster sauce", answer)
+        # Warning someone off a food is not suggesting it.
+        safe = "You should **not** add butter, as it conflicts with your dairy allergy."
+        self.assertEqual(chat(reply(safe, "vegan butter"), dairy)[0], safe)
+        self.assertEqual(chat(reply("Finish with butter.", "butter"), {})[0], "Finish with butter.")
+        # A reply in the wrong shape is still shown, and checked word by word.
+        for broken in ("Finish with butter.", '["Finish with butter."]', '{"answer": "Add butter."}'):
+            self.assertIn("it suggests butter", chat(broken, dairy)[0])
 
     def test_generator_drops_conflicting_recipes(self):
         reply = json.dumps([RECIPE, {**RECIPE, "title": "Satay", "ingredients": ["peanuts"]}])
@@ -319,6 +314,7 @@ class ModelTests(unittest.TestCase):
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)  # no lifespan, so nothing is loaded
+        limiter.reset()
 
     def generate(self, state):
         async def run(**_):
@@ -337,6 +333,94 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.generate({"final_recipes": []}).json()["recipes"], [])
         failed = self.generate({"final_recipes": [], "error": "boom"})
         self.assertEqual(failed.status_code, 502)
+
+    def search(self, ip="1.1.1.1", **headers):
+        async def run(**_):
+            return {"final_recipes": [dict(RECIPE)]}
+
+        with patch.object(routes, "run_recipe_graph", run):
+            return self.client.post(
+                "/api/generate-recipes",
+                json={"ingredients": ["onion"]},
+                headers={"cf-connecting-ip": ip, **headers},
+            )
+
+    def test_one_visitor_is_limited_and_others_are_not(self):
+        with patch.object(settings, "LIMIT_SEARCHES_PER_HOUR", 2):
+            self.assertEqual([self.search().status_code for _ in range(3)], [200, 200, 429])
+            refused = self.search(**{"x-forwarded-for": "9.9.9.9"})
+            self.assertEqual(refused.status_code, 429)
+            self.assertEqual(refused.json()["detail"], "You've searched a lot. Try again in 1 hour.")
+            self.assertGreater(int(refused.headers["retry-after"]), 3500)
+            self.assertEqual(self.search("2.2.2.2").status_code, 200)
+            # One home shares an IPv6 network, so a new address in it is the same visitor.
+            codes = [self.search(f"2001:db8::{i}").status_code for i in range(3)]
+            self.assertEqual(codes, [200, 200, 429])
+
+    def test_visitor_can_search_again_after_waiting(self):
+        with patch.object(settings, "LIMIT_SEARCHES_PER_HOUR", 1), patch.object(
+            limits, "time"
+        ) as clock:
+            codes = []
+            for now in (0, 3599, 3601):
+                clock.monotonic.return_value = 10_000 + now
+                codes.append(self.search().status_code)
+            self.assertEqual(codes, [200, 429, 200])
+
+    def test_site_has_a_daily_limit_and_refused_searches_do_not_count(self):
+        with patch.object(settings, "LIMIT_SEARCHES_PER_HOUR", 1), patch.object(
+            settings, "SITE_SEARCHES_PER_DAY", 2
+        ):
+            codes = [self.search(ip).status_code for ip in ("1.1.1.1", "1.1.1.1", "2.2.2.2")]
+            self.assertEqual(codes, [200, 429, 200])
+            refused = self.search("3.3.3.3")
+            self.assertEqual(refused.status_code, 429)
+            self.assertIn("daily limit", refused.json()["detail"])
+            # Saved recipes cost nothing and keep working.
+            with patch.object(routes, "get_database_service") as db:
+                db.return_value.get_saved_recipes.return_value = []
+                saved = self.client.get("/api/recipes/saved?session_id=s")
+            self.assertEqual(saved.status_code, 200)
+
+    def test_photo_and_chat_are_limited(self):
+        recipe = routes._to_recipe(RECIPE).model_dump()
+        with patch.object(settings, "LIMIT_PHOTOS_PER_HOUR", 1), patch.object(
+            settings, "LIMIT_CHATS_PER_HOUR", 1
+        ), patch.object(
+            routes, "image_analysis_node", return_value={"detected_ingredients": ["egg"]}
+        ) as photo, patch.object(
+            routes, "recipe_chat_agent", return_value={"answer": "Yes."}
+        ) as chat:
+            for path, body in (
+                ("detect-ingredients", {"image_data": "abc"}),
+                ("recipe-chat", {"recipe": recipe, "question": "?"}),
+            ):
+                codes = [self.client.post(f"/api/{path}", json=body).status_code for _ in range(2)]
+                self.assertEqual(codes, [200, 429])
+        self.assertEqual((photo.call_count, chat.call_count), (1, 1))
+
+    def test_oversized_requests_are_refused(self):
+        big = b"x" * (MAX_BODY_BYTES + 1)
+        for content in (big, iter([big])):  # with and without a length header
+            response = self.client.post(
+                "/api/detect-ingredients", content=content, headers={"origin": "https://a.b"}
+            )
+            self.assertEqual(response.status_code, 413)
+            self.assertIn("too large", response.json()["detail"])
+            self.assertEqual(response.headers["access-control-allow-origin"], "*")
+        many = self.client.post("/api/generate-recipes", json={"ingredients": ["a"] * 41})
+        self.assertEqual(many.status_code, 422)
+
+    def test_chat_request_is_kept_short(self):
+        recipe = routes._to_recipe(RECIPE).model_dump()
+        history = [{"role": "user", "content": str(i) + "x" * 5000} for i in range(12)]
+        request = RecipeChatRequest(recipe=recipe, question="?", chat_history=history)
+        self.assertEqual(len(request.chat_history), 10)
+        self.assertEqual(request.chat_history[-1].content[:2], "11")
+        self.assertEqual(len(request.chat_history[0].content), 4000)
+        for change in ({"question": "x" * 501}, {"recipe": {**recipe, "instructions": ["x" * 20_001]}}):
+            with self.assertRaises(ValueError):
+                RecipeChatRequest(**{"recipe": recipe, "question": "?", **change})
 
     def test_ingest_requires_admin_token(self):
         def post(token):

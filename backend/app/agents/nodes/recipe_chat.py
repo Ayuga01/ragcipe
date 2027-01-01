@@ -5,13 +5,14 @@ Handles user questions about a specific recipe.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 from app.agents.llm import ask
-from app.dietary import describe_needs, risky_advice
+from app.dietary import describe_needs, mentions, violations
 from app.models.schemas import RecipeChatRequest
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,27 @@ Your job is to answer the user's questions regarding this recipe.
 - If the user asks for a substitution, suggest a suitable one based on culinary best practices.
 - If the user asks for clarification on a step, explain it clearly.
 - Do not provide a completely different recipe unless explicitly asked.
+
+Reply with a JSON object with two keys:
+- "answer": your answer to the user, in Markdown.
+- "foods": every food or ingredient your answer tells the user to use, add, buy or
+  serve, one per item, named exactly as in the answer, such as "vegan butter".
+  Leave out foods you tell them to avoid. Use [] if there are none.
 """
+
+
+def _read_reply(reply: str, profile: dict) -> tuple[str, list[str]]:
+    """Return the answer and the foods it suggests that break the user's profile.
+
+    Checking the listed foods, not the prose, means "avoid parmesan" is fine.
+    """
+    try:
+        data = json.loads(reply)
+        answer, foods = str(data["answer"]).strip(), [str(food) for food in data["foods"]]
+    except (ValueError, KeyError, TypeError):
+        # No usable list, so be cautious and check every word.
+        return reply, mentions(reply, profile)
+    return answer, [food for food in dict.fromkeys(foods) if violations([food], profile)]
 
 
 def recipe_chat_agent(request: RecipeChatRequest) -> dict[str, Any]:
@@ -85,11 +106,10 @@ def recipe_chat_agent(request: RecipeChatRequest) -> dict[str, Any]:
     messages.append(HumanMessage(content=request.question))
 
     try:
-        answer = ask(messages)
-        # Free text can't be filtered like a list, so point out anything risky.
-        if risky := risky_advice(answer, request.recipe.ingredients, profile):
+        answer, risky = _read_reply(ask(messages, as_json=True), profile)
+        if risky:
             answer += (
-                f"\n\n**Check before you use this:** it mentions {', '.join(risky)}. "
+                f"\n\n**Check before you use this:** it suggests {', '.join(risky)}. "
                 "Make sure it fits your food settings."
             )
         return {"answer": answer}
