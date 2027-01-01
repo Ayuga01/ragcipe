@@ -39,7 +39,7 @@ It works on phones too:
 ## How it works
 
 ```text
-photo ──> ingredients ──> recipe book search ──> (web search) ──> recipes ──> swaps
+photo ──> ingredients ──> recipe book search ──> (web search) ──> recipes ──> swaps, when one is opened
           (Gemini)        (keywords + meaning)   (Tavily)         (Gemini)    (Gemini)
 ```
 
@@ -88,7 +88,9 @@ ADMIN_TOKEN=...
 
 The models can be changed with `GEMINI_MAIN_MODEL` (recipes, swaps and chat), `GEMINI_FAST_MODEL` (photos and web results) and `GEMINI_BACKUP_MODEL`; the defaults are in `app/config.py`.
 
-To control costs, each visitor can make 10 searches, 20 photo reads and 30 chat questions an hour (30 searches a day), and the whole site 100 searches a day. Change these with `LIMIT_SEARCHES_PER_HOUR`, `SITE_SEARCHES_PER_DAY` and the other limits in `app/config.py`. Counts are kept in memory and start again when the server restarts, so also set a spending cap in Google AI Studio.
+A search costs about 1 US cent. The model only returns the lines of a recipe that change, swaps are found when a recipe is opened, and the same search is remembered for a day.
+
+To control costs, each visitor can make 10 searches, 20 photo reads and 30 chat questions an hour (15 searches a day), and the whole site 30 searches a day. Change these with `LIMIT_SEARCHES_PER_HOUR`, `SITE_SEARCHES_PER_DAY` and the other limits in `app/config.py`. Counts are kept in memory and start again when the server restarts, so also set a spending cap in Google AI Studio.
 
 For a new Supabase project, run `supabase_schema.sql` in its SQL editor first.
 

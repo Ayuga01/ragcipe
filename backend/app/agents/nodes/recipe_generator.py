@@ -1,11 +1,11 @@
 """Recipe generator node.
 
-Uses the configured Gemini model to synthesise and polish a final set of
-recipes from retrieved + web results, respecting the user's ingredients and
-dietary profile.
+Fits the retrieved and web recipes to the user. The model only returns what has
+to change in each recipe, by line number, and the code applies it. Copying whole
+recipes would cost several times as much and risks copying them wrongly.
 
-Applies hard post-generation filtering so that ONLY recipes matching the
-user's selected cuisines are returned.
+Afterwards, fixed rules drop anything that still conflicts with the user's
+cuisines, diet or time.
 """
 
 from __future__ import annotations
@@ -13,15 +13,18 @@ from __future__ import annotations
 import json
 import logging
 import re
+from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.edits import apply_changes
 from app.agents.llm import ask, parse_json_list
 from app.amounts import batch, scale_line
-from app.cooking_time import fits_time, stored_time
+from app.cooking_time import fits_time, stored_steps, stored_time
 from app.dietary import (
     cuisine_key,
     describe_needs,
+    describe_preferences,
     step_violations,
     target_cuisines,
     violations,
@@ -31,82 +34,201 @@ from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
 
-_SYSTEM_PROMPT = """You are a world-class chef and recipe curator.
+_SYSTEM_PROMPT = """You are a careful chef who fits existing recipes to one cook.
 
-Given:
-1. A set of retrieved recipes from a recipe book knowledge base
-2. Recipes found on the web
-3. The user's available ingredients
-4. The user's dietary profile (diet type, allergies, preferences, etc.)
+You get the cook's ingredients and needs, and numbered recipes with numbered
+lines. Go through every recipe and reply with ONLY what has to change. Lines you
+don't mention are kept exactly as they are, so never repeat an unchanged line.
 
-CRITICAL CUISINE RULE:
-- Look at the "cuisines" field in the dietary profile.
-- If the user selected specific cuisines, you MUST ONLY output recipes that
-  belong to those exact cuisines. Do NOT include recipes from any other
-  cuisine — not even if they appear in the provided context.
-- If a recipe from the context does not belong to the user's selected
-  cuisines, SKIP it entirely.
-- If cuisines is ["any"], you may include recipes from any cuisine.
+Return a JSON array with one object for each recipe you keep, in the order given:
+- "recipe": its number
+- "missing": the numbers of the ingredient lines the cook does not have. A line
+  they have under another name or as a more general food is not missing.
+- "dietary_tags": short list, such as ["vegetarian", "gluten-free"], true of the
+  recipe after your changes
+- "ingredients": object from line number to its new text, or null to remove it
+- "steps": the same for the steps
+- "title": only if it must change
 
-RECIPE COUNT RULE:
-- Include ALL recipes from the context that match the user's cuisine and
-  dietary requirements. Do NOT arbitrarily drop or skip matching recipes.
-- Aim to output at least 4-6 recipes. Include every valid recipe available.
+Leave out "ingredients", "steps" or "title" when nothing changes there. To add a
+line, use the next number after the last one.
 
-Your job is to format and polish ONLY the recipes provided to you in the context
-that match the user's selected cuisines.
-DO NOT invent or generate any recipes that are not present in the provided context.
-For the provided recipes, you must:
-- Follow the FINAL CHECK at the end of the message exactly
-- Adjust the spice level to the user's preference
-- Output them clearly structured and easy to follow
-
-For each recipe, output a JSON object with:
-- "title": string
-- "ingredients": list of ingredient strings (with quantities)
-- "instructions": list of step-by-step strings
-- "cook_time": string (e.g. "30 minutes")
-- "difficulty": "easy" | "medium" | "hard"
-- "servings": integer
-- "cuisine": string (MUST be one of the user's selected cuisines)
-- "dietary_tags": list of strings (e.g. ["vegetarian", "gluten-free"])
-- "source": "recipe book" | "web" (Use "recipe book" if from the retrieved knowledge base, and "web" if from web search results)
-- "book_recipe": integer N of the [Book Recipe N] it came from, or null if it came from the web
-- "web_recipe": integer N of the [Web Recipe N] it came from, or null if it came from the book
-- "missing_ingredients": list of ingredients required but NOT in the user's available set
-
-Return ONLY a JSON array of recipe objects. No other text.
+Keep every recipe that suits the cook or can be made to. Leave a recipe out only
+if it can't be.
 """
 
+_HEAT = {
+    "no_spice": "free of heat", "mild": "mild", "medium": "medium hot", "spicy": "spicy",
+    "extra_spicy": "extra spicy",
+}
 
-def _filter_by_cuisine(
-    recipes: list[dict],
-    profile: dict,
-) -> list[dict]:
-    """Hard post-generation filter: drop any recipe whose cuisine
-    doesn't match the user's selected cuisines.
+_SMALL_BATCH = (
+    "Baking goes wrong in tiny amounts, so this is the smallest batch that works well."
+)
 
-    Uses **substring matching** so that LLM outputs like
-    "Classic French", "Korean BBQ", or "Mexican-inspired" still match
-    the user's selection of "french", "korean", or "mexican".
-    """
+
+# --------------------------------------------------------------------------
+# The recipes before the model sees them
+# --------------------------------------------------------------------------
+
+
+def _servings(profile: dict) -> int:
+    return profile.get("serving_size") or 2
+
+
+def _field(content: str, name: str) -> str:
+    match = re.search(rf"^{name}: (.+)$", content, re.MULTILINE)
+    return match[1].strip() if match else ""
+
+
+def _scaled(recipe: dict, original_servings: Any, wanted: int) -> dict:
+    """The recipe with its ingredients scaled, and ``factor`` for its steps."""
+    factor, servings = 1.0, wanted
+    match = re.search(r"\d+", str(original_servings or ""))
+    if match and int(match[0]):
+        factor, servings = batch(int(match[0]), wanted, recipe["ingredients"])
+    return {
+        **recipe,
+        "ingredients": [scale_line(line, factor) for line in recipe["ingredients"]],
+        "servings": servings,
+        "note": _SMALL_BATCH if servings > wanted else "",
+        "factor": factor,
+    }
+
+
+def _from_book(document: dict, wanted: int) -> dict:
+    content, metadata = document.get("content", ""), document.get("metadata") or {}
+    recipe = {
+        "title": _field(content, "Recipe"),
+        "ingredients": re.findall(r"^- (.+)$", content, re.MULTILINE),
+        "instructions": stored_steps(content),
+        "cook_time": stored_time(content),
+        "difficulty": _field(content, "difficulty"),
+        "cuisine": _field(content, "Cuisine"),
+        "source": "recipe book",
+        "source_url": metadata.get("source_url", ""),
+    }
+    return _scaled(recipe, _field(content, "servings"), wanted)
+
+
+def _from_web(found: dict, wanted: int) -> dict:
+    recipe = {
+        "title": str(found.get("title") or ""),
+        "ingredients": [str(i) for i in found.get("ingredients") or []],
+        "instructions": [str(s) for s in found.get("instructions") or []],
+        "cook_time": str(found.get("cook_time") or ""),
+        "difficulty": str(found.get("difficulty") or ""),
+        "cuisine": str(found.get("cuisine") or ""),
+        "source": "web",
+        "source_url": found.get("source_url", ""),
+    }
+    return _scaled(recipe, found.get("servings"), wanted)
+
+
+def _numbered(lines: list[str]) -> str:
+    return "\n".join(f"{n}. {line}" for n, line in enumerate(lines, 1))
+
+
+def _conflicts(recipe: dict, profile: dict) -> str:
+    """Point out the lines that break the rules, as the model misses some of them."""
+    lines = [
+        f"ingredient {n}" for n, line in enumerate(recipe["ingredients"], 1)
+        if violations([line], profile)
+    ] + [
+        f"step {n}" for n, step in enumerate(recipe["instructions"], 1)
+        if step_violations([step], [], profile)
+    ]
+    return f"\nThese lines break the cook's needs: {', '.join(lines)}." if lines else ""
+
+
+def _describe(number: int, recipe: dict, profile: dict) -> str:
+    """One recipe as the model sees it."""
+    steps_note = ""
+    if abs(recipe["factor"] - 1) >= 0.01:
+        steps_note = (
+            f"\n(The ingredients are already scaled, the steps are not: multiply any "
+            f"amounts of food in the steps by {recipe['factor']:.3g}.)"
+        )
+    return (
+        f"[Recipe {number}] {recipe['title']}\n"
+        f"{recipe['cuisine']}, {recipe['cook_time']}, serves {recipe['servings']}\n"
+        f"Ingredients:\n{_numbered(recipe['ingredients'])}\n"
+        f"Steps:\n{_numbered(recipe['instructions'])}{steps_note}{_conflicts(recipe, profile)}"
+    )
+
+
+def _rules(profile: dict) -> str:
+    """Spell out what may and must change; vague rules get missed."""
+    lines = [
+        "WHAT TO CHANGE, in every recipe:",
+        "- Ingredient lines a cook can't measure or that read wrongly after scaling, such as "
+        "\"2 large eggs\" for \"1.9 large eggs\" or \"1 cup milk\" for \"1 cups milk\". For part "
+        "of an egg, give spoons of beaten egg, such as \"1 Tbsp beaten egg\" for \"¼ egg\" or "
+        "\"2 Tbsp\" for \"½ egg\". Round other foods that can't be divided. Otherwise the amounts "
+        "are right: leave them alone.",
+        "- Steps with an amount of food that has to be multiplied, as noted under the recipe. "
+        "Never scale times, temperatures or the sizes of cans, pans and pieces.",
+    ]
+    spice = profile.get("spice_level") or "medium"
+    if spice != "no_preference":
+        lines.append(
+            f"- The amount of chilli and hot spices, if the dish isn't already {_HEAT.get(spice, spice)}."
+        )
+    if needs := describe_needs(profile):
+        lines += [
+            f"- {needs} Replace every conflicting ingredient with a safe one in its ingredient "
+            "line, in EVERY step that names it and in the title. Check each step for it. If the "
+            "dish can't work without it, leave the recipe out. Lines already found to conflict are "
+            "listed under each recipe; there may be others.",
+            "- Name the exact food to use, such as \"oat milk\" or \"applesauce\". Don't mention "
+            "what it replaces.",
+        ]
+    if preferences := describe_preferences(profile):
+        lines.append(
+            f"- {preferences} Follow these where a small change to the dish is enough, and leave "
+            "a recipe out if it plainly goes against them. They never override the needs above."
+        )
+    lines.append("Change nothing else.")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# The model's changes
+# --------------------------------------------------------------------------
+
+
+def _apply(original: dict, reply: dict) -> dict:
+    """The original recipe with the model's changes."""
+    ingredients = apply_changes(original["ingredients"], reply.get("ingredients"))
+    missing = {str(n) for n in reply.get("missing") or []}
+    tags = reply.get("dietary_tags")
+    recipe = {
+        **original,
+        "title": str(reply.get("title") or original["title"]),
+        "ingredients": [line for line in ingredients if line],
+        "instructions": [s for s in apply_changes(original["instructions"], reply.get("steps")) if s],
+        "dietary_tags": [str(t) for t in tags] if isinstance(tags, list) else [],
+        "missing_ingredients": [
+            line for n, line in enumerate(ingredients, 1) if line and str(n) in missing
+        ],
+    }
+    del recipe["factor"]
+    return recipe
+
+
+# --------------------------------------------------------------------------
+# Rules the result has to pass
+# --------------------------------------------------------------------------
+
+
+def _filter_by_cuisine(recipes: list[dict], profile: dict) -> list[dict]:
+    """Drop recipes from other cuisines. "Classic French" still counts as French."""
     allowed = target_cuisines(profile)
     if not allowed:
         return recipes
-
-    kept: list[dict] = []
-    for recipe in recipes:
-        recipe_cuisine = cuisine_key(recipe.get("cuisine"))
-        if any(a in recipe_cuisine for a in allowed):
-            kept.append(recipe)
-        else:
-            logger.info(
-                "Post-filter dropped recipe '%s' (cuisine '%s' not in %s)",
-                recipe.get("title", "?"),
-                recipe_cuisine,
-                allowed,
-            )
-
+    kept = [r for r in recipes if any(a in cuisine_key(r.get("cuisine")) for a in allowed)]
+    if len(kept) < len(recipes):
+        logger.info("Dropped %d recipes from other cuisines.", len(recipes) - len(kept))
     return kept
 
 
@@ -128,39 +250,6 @@ def _filter_by_diet(recipes: list[dict], profile: dict) -> list[dict]:
     return kept
 
 
-_SMALL_BATCH = (
-    "Baking goes wrong in tiny amounts, so this is the smallest batch that works well."
-)
-
-
-def _restore_facts(
-    recipes: list[dict], retrieved: list[dict], web: list[dict], profile: dict
-) -> None:
-    """Take the source, time and servings from what we know, not from the model."""
-    wanted = _servings(profile)
-    book = {str(i): r for i, r in enumerate(retrieved, 1)}
-    pages = {str(i): r for i, r in enumerate(web, 1)}
-    web_servings = {_web_batch(r, wanted)[1] for r in web}
-    for recipe in recipes:
-        from_book = book.get(str(recipe.pop("book_recipe", None)))
-        from_web = pages.get(str(recipe.pop("web_recipe", None)))
-        recipe["source_url"] = ""
-        if from_book:
-            content = from_book.get("content", "")
-            recipe["source"] = "recipe book"
-            recipe["source_url"] = (from_book.get("metadata") or {}).get("source_url", "")
-            recipe["cook_time"] = stored_time(content) or recipe.get("cook_time")
-            recipe["servings"] = _book_batch(content, wanted)[1]
-        elif from_web:
-            recipe["source"] = "web"
-            recipe["source_url"] = from_web.get("source_url", "")
-            recipe["cook_time"] = from_web.get("cook_time") or recipe.get("cook_time")
-            recipe["servings"] = _web_batch(from_web, wanted)[1]
-        elif recipe.get("servings") not in web_servings:
-            recipe["servings"] = wanted
-        recipe["note"] = _SMALL_BATCH if recipe["servings"] > wanted else ""
-
-
 def _filter_by_time(recipes: list[dict], profile: dict) -> list[dict]:
     """Drop recipes that take longer than the user has."""
     kept = [
@@ -174,172 +263,69 @@ def _filter_by_time(recipes: list[dict], profile: dict) -> list[dict]:
     return kept
 
 
-def _servings(profile: dict) -> int:
-    return profile.get("serving_size") or 2
-
-
-def _steps_note(factor: float) -> str:
-    if abs(factor - 1) < 0.01:
-        return ""
-    return (
-        f"\nThe ingredient amounts above are already scaled. Any amounts inside the "
-        f"steps are not: multiply those by {factor:.3g}."
-    )
-
-
-def _book_batch(content: str, wanted: int) -> tuple[float, int]:
-    match = re.search(r"^servings: (\d+)", content, re.MULTILINE)
-    if not match or not int(match[1]):
-        return 1, wanted
-    return batch(int(match[1]), wanted, re.findall(r"^- (.+)$", content, re.MULTILINE))
-
-
-def _web_batch(recipe: dict, wanted: int) -> tuple[float, int]:
-    match = re.search(r"\d+", str(recipe.get("servings") or ""))
-    if not match or not int(match[0]):
-        return 1, wanted
-    return batch(int(match[0]), wanted, [str(i) for i in recipe.get("ingredients") or []])
-
-
-def _scale_book_recipe(content: str, wanted: int) -> str:
-    """Rewrite a book recipe's ingredient amounts for the servings wanted."""
-    factor, servings = _book_batch(content, wanted)
-    content = re.sub(r"^servings: \d+", f"servings: {servings}", content, flags=re.MULTILINE)
-    content = re.sub(
-        r"^- (.+)$", lambda m: "- " + scale_line(m[1], factor), content, flags=re.MULTILINE
-    )
-    return content + _steps_note(factor)
-
-
-def _scale_web_recipe(recipe: dict, wanted: int) -> str:
-    factor, servings = _web_batch(recipe, wanted)
-    scaled = {
-        **recipe,
-        "servings": servings,
-        "ingredients": [scale_line(str(i), factor) for i in recipe.get("ingredients") or []],
-    }
-    scaled.pop("source_url", None)  # added back afterwards, so the model can't change it
-    return json.dumps(scaled, indent=2, ensure_ascii=False) + _steps_note(factor)
-
-
-def _final_check(profile: dict) -> str:
-    """Spell out what every recipe must satisfy; vague rules get missed."""
-    lines = [
-        "FINAL CHECK, for every recipe:",
-        "- The ingredient amounts are already right for the servings stated. Copy them, and only "
-        "tidy the wording, such as \"1 cups\", or write what a cook can measure, such as "
-        "\"2 large eggs\" for \"1.9 eggs\".",
-        "- Scale amounts inside the steps as noted under each recipe. Never scale times, "
-        "temperatures or the sizes of cans, pans and pieces.",
-        "- For part of an egg, give spoons of beaten egg, such as \"1 Tbsp beaten egg\" for "
-        "\"¼ egg\" or \"2 Tbsp\" for \"½ egg\". Round other foods that can't be divided.",
-        "- Copy each recipe's servings as stated.",
-        "- Keep cook_time as stated.",
-    ]
-    if needs := describe_needs(profile):
-        lines += [
-            f"- {needs} Replace every conflicting ingredient with a safe one, in the "
-            "ingredients, the steps and the title. If the dish cannot work without it, "
-            "leave the recipe out.",
-            "- Name the exact food to use, such as \"oat milk\" or \"applesauce\". Don't "
-            "mention what it replaces.",
-        ]
-    return "\n".join(lines)
+# --------------------------------------------------------------------------
+# Node
+# --------------------------------------------------------------------------
 
 
 def recipe_generator_node(state: RecipeGraphState) -> dict:
-    """Generate polished final recipes from all available sources."""
-    ingredients: list[str] = state.get("user_ingredients") or []
+    """Fit the recipes found to the user."""
+    available: list[str] = state.get("user_ingredients") or []
     profile: dict = state.get("dietary_profile") or {}
-    retrieved: list[dict] = state.get("retrieved_recipes") or []
-    web: list[dict] = _filter_by_time(state.get("web_recipes") or [], profile)
+    wanted = _servings(profile)
 
-    # Build context for the LLM
-    context_parts: list[str] = []
-
-    context_parts.append(f"Available ingredients: {', '.join(ingredients)}")
-    context_parts.append(f"Dietary profile: {json.dumps(profile, indent=2)}")
-
-    # Explicitly remind the LLM about cuisine restriction
-    cuisines = sorted(target_cuisines(profile))
-    if cuisines:
-        context_parts.append(
-            f"⚠️ IMPORTANT: The user ONLY wants recipes from these cuisines: "
-            f"{', '.join(cuisines)}. Do NOT include recipes from any other cuisine."
-        )
-
-    if retrieved:
-        context_parts.append("--- Retrieved recipes from knowledge base ---")
-        for i, r in enumerate(retrieved, 1):
-            content = _scale_book_recipe(r.get("content", str(r)), _servings(profile))
-            context_parts.append(f"[Book Recipe {i}]\n{content}")
-
-    if web:
-        context_parts.append("--- Recipes from web search ---")
-        for i, r in enumerate(web, 1):
-            context_parts.append(f"[Web Recipe {i}]\n{_scale_web_recipe(r, _servings(profile))}")
-
-    context_parts.append(_final_check(profile))
-
-    if not retrieved and not web:
-        logger.info("No recipes found in DB or Web. Aborting generation as per user preference.")
+    found = [_from_book(r, wanted) for r in state.get("retrieved_recipes") or []]
+    found += [_from_web(r, wanted) for r in state.get("web_recipes") or []]
+    # Don't pay for recipes that can't be shown.
+    found = _filter_by_time(_filter_by_cuisine(found, profile), profile)
+    found = [r for r in found if r["title"] and r["ingredients"] and r["instructions"]]
+    if not found:
+        logger.info("No recipes found in the book or on the web.")
         return {
             "final_recipes": [],
             "missing_ingredients": [],
             "messages": [HumanMessage(content="No related recipes found.")],
         }
 
+    context = [
+        f"The cook has: {', '.join(available)}",
+        *(_describe(number, recipe, profile) for number, recipe in enumerate(found, 1)),
+        _rules(profile),
+    ]
     try:
         reply = ask(
             [
                 SystemMessage(content=_SYSTEM_PROMPT),
-                HumanMessage(content="\n\n".join(context_parts)),
+                HumanMessage(content="\n\n".join(context)),
             ],
             as_json=True,
+            # More thinking doubled the cost in tests and made the recipes no better.
+            thinking="minimal",
         )
 
-        final_recipes = parse_json_list(reply)
-        _restore_facts(final_recipes, retrieved, web, profile)
+        numbered = {str(n): recipe for n, recipe in enumerate(found, 1)}
+        recipes: list[dict] = []
+        for changes in parse_json_list(reply):
+            # Each recipe once, and none the model made up.
+            if original := numbered.pop(str(changes.get("recipe")), None):
+                recipes.append(_apply(original, changes))
 
-        # ── Hard post-generation cuisine filter ──
-        final_recipes = _filter_by_cuisine(final_recipes, profile)
-        final_recipes = _filter_by_diet(final_recipes, profile)
-        final_recipes = _filter_by_time(final_recipes, profile)
+        recipes = _filter_by_diet(recipes, profile)
+        recipes = _filter_by_time(recipes, profile)
 
-        # Collect all missing ingredients across recipes
-        all_missing: list[str] = []
-        for recipe in final_recipes:
-            recipe_missing = recipe.get("missing_ingredients") or []
-            if not recipe_missing:
-                # Auto-detect missing ingredients
-                recipe_missing = [
-                    ing
-                    for ing in recipe.get("ingredients", [])
-                    if not is_available(ing, ingredients)
+        for recipe in recipes:
+            if not recipe["missing_ingredients"]:
+                recipe["missing_ingredients"] = [
+                    line for line in recipe["ingredients"] if not is_available(line, available)
                 ]
-                recipe["missing_ingredients"] = recipe_missing
-            all_missing.extend(recipe_missing)
-
-        # Deduplicate
-        unique_missing = list(dict.fromkeys(all_missing))
-
+        missing = list(dict.fromkeys(m for r in recipes for m in r["missing_ingredients"]))
         logger.info(
-            "Generated %d recipes with %d missing ingredients.",
-            len(final_recipes),
-            len(unique_missing),
+            "Generated %d recipes with %d missing ingredients.", len(recipes), len(missing)
         )
-
         return {
-            "final_recipes": final_recipes,
-            "missing_ingredients": unique_missing,
-            "messages": [
-                HumanMessage(
-                    content=(
-                        f"Generated {len(final_recipes)} recipes. "
-                        f"Missing ingredients: {', '.join(unique_missing) or 'none'}"
-                    )
-                ),
-            ],
+            "final_recipes": recipes,
+            "missing_ingredients": missing,
+            "messages": [HumanMessage(content=f"Generated {len(recipes)} recipes.")],
         }
 
     except Exception as exc:

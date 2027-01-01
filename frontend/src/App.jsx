@@ -66,6 +66,12 @@ export default function App() {
     loadSavedPage();
   }, []);
 
+  const keepSwaps = useCallback((id, substitutions) => {
+    setRecipes((all) => all.map((recipe) => (
+      recipe.id === id ? { ...recipe, substitutions, swapsFound: true } : recipe
+    )));
+  }, [setRecipes]);
+
   const addIngredients = useCallback((items) => {
     setError('');
     setIngredients((current) => {
@@ -174,6 +180,7 @@ export default function App() {
                   ingredients={ingredients}
                   checks={checks}
                   setChecks={setChecks}
+                  onSwapsFound={keepSwaps}
                   onFind={findRecipes}
                   finding={finding}
                 />

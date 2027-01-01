@@ -7,9 +7,11 @@ import RecipeGrid from './RecipeGrid';
  * Recipe cards, or the one recipe in the address. `items` is [{ id, recipe }],
  * `head` goes above the cards, and `renderAction` draws one recipe's
  * button from { id, recipe, swaps, waiting }, where the recipe has the swaps in use.
+ * With `onSwapsFound`, an opened recipe looks for swaps, knowing the cook has `ingredients`.
  */
 export default function RecipeCollection({
   items, basePath, backLabel, head, renderAction, showMissing = false, profile, checks, setChecks, deal,
+  ingredients, onSwapsFound,
 }) {
   const { recipeId } = useParams();
   const [chats, setChats] = useState({});
@@ -33,6 +35,8 @@ export default function RecipeCollection({
       backLabel={backLabel}
       showMissing={showMissing}
       profile={profile}
+      ingredients={ingredients}
+      onSwapsFound={onSwapsFound && ((swaps) => onSwapsFound(id, swaps))}
       renderAction={(cooking) => renderAction({ id, ...cooking })}
       checks={checks[id]}
       setCheck={(text, value) => setChecks((all) => ({ ...all, [id]: { ...all[id], [text]: value } }))}
