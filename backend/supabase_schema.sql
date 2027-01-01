@@ -39,3 +39,8 @@ create index if not exists saved_recipes_session_idx
 -- No policies: only the backend's service_role key can read or write.
 alter table public.documents enable row level security;
 alter table public.saved_recipes enable row level security;
+
+-- Some projects don't give service_role access to new tables automatically.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.documents, public.saved_recipes to service_role;
+grant execute on function public.match_documents to service_role;
