@@ -14,6 +14,7 @@ import re
 
 from langchain_core.messages import HumanMessage
 
+from app.cooking_time import fits_time, stored_steps, stored_time, time_limit
 from app.dietary import compatible_diets, target_cuisines
 from app.ingredients import is_available
 from app.models.state import RecipeGraphState
@@ -114,6 +115,14 @@ def _filter_by_ingredients(
     return kept
 
 
+def _filter_by_time(recipes: list[dict], profile: dict) -> list[dict]:
+    """Keep recipes that can be made in the time the user has."""
+    return [
+        r for r in recipes
+        if fits_time(stored_time(r["content"]), stored_steps(r["content"]), profile)
+    ]
+
+
 # ── Main node ───────────────────────────────────────────────────────
 
 
@@ -138,9 +147,10 @@ def recipe_retrieval_node(state: RecipeGraphState) -> dict:
 
     metadata_filter = _build_metadata_filter(profile)
     try:
-        # Over-fetch so the ingredient filter has room to work.
+        # Over-fetch so the filters have room to work. Only one recipe in six
+        # takes 15 minutes or less, so a time limit needs far more of them.
         retriever = get_vectorstore_service().get_hybrid_retriever(
-            k=40, filters=metadata_filter
+            k=250 if time_limit(profile) else 40, filters=metadata_filter
         )
         docs = retriever.invoke(_build_search_query(ingredients, profile))
     except Exception as exc:
@@ -151,10 +161,11 @@ def recipe_retrieval_node(state: RecipeGraphState) -> dict:
         {"content": d.page_content, "metadata": d.metadata, "source": "recipe_book"}
         for d in docs
     ]
-    recipes = _filter_by_ingredients(candidates, ingredients)[:MAX_RECIPES]
+    in_time = _filter_by_time(candidates, profile)
+    recipes = _filter_by_ingredients(in_time, ingredients)[:MAX_RECIPES]
     logger.info(
-        "Retrieval: %d candidates, %d kept (filter=%s).",
-        len(candidates), len(recipes), metadata_filter,
+        "Retrieval: %d candidates, %d in time, %d kept (filter=%s).",
+        len(candidates), len(in_time), len(recipes), metadata_filter,
     )
 
     return {

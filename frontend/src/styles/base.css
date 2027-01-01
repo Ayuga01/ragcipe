@@ -295,6 +295,10 @@ textarea.field {
   margin-bottom: 1.25rem;
 }
 
+.page__note {
+  flex-basis: 100%;
+}
+
 .page h1 {
   font-size: clamp(2.125rem, 7vw, 3.25rem);
 }
