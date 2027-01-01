@@ -164,6 +164,57 @@
 }
 
 /* Method */
+.method__note {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 1.125rem;
+  background: var(--leaf-pale);
+  font-weight: 700;
+}
+
+.method__note svg {
+  flex: none;
+}
+
+.method__note[data-waiting] {
+  background: var(--butter);
+}
+
+.method__note[data-waiting] svg {
+  animation: swap-turn 1.2s linear infinite;
+}
+
+@keyframes swap-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.method__note[data-failed] {
+  display: grid;
+  justify-items: start;
+  background: var(--butter);
+  font-weight: 400;
+}
+
+.method__note ul {
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.step__changed {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+  color: var(--leaf);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 .step {
   border-radius: 1.125rem;
   transition: background-color 0.3s;

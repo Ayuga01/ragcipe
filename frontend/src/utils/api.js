@@ -43,6 +43,13 @@ export const api = {
       }),
     }).then(parseResponse),
 
+  adaptMethod: (recipe, swaps, dietaryProfile) =>
+    fetch(`${API_BASE}/adapt-method`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipe, swaps, dietary_profile: dietaryProfile }),
+    }).then(parseResponse),
+
   ingestRecipes: (file, adminToken) => {
     const fd = new FormData();
     fd.append('file', file);
