@@ -39,7 +39,7 @@ export const api = {
       }),
     }).then(parseResponse),
 
-  recipeChat: (recipe, question, chatHistory = []) =>
+  recipeChat: (recipe, question, chatHistory, dietaryProfile) =>
     fetch(`${API_BASE}/recipe-chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -47,6 +47,7 @@ export const api = {
         recipe,
         question,
         chat_history: chatHistory,
+        dietary_profile: dietaryProfile,
       }),
     }).then(parseResponse),
 

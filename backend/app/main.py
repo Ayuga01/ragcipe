@@ -51,7 +51,7 @@ app = FastAPI(
     description=(
         "A RAG-based multimodal recipe generator that combines image "
         "analysis (Gemini), recipe book retrieval (Supabase / pgvector), web search "
-        "(Tavily), and LLM reasoning (OpenAI) to generate personalised "
+        "(Tavily), and LLM reasoning (Gemini) to generate personalised "
         "recipes with dietary-aware ingredient substitutions."
     ),
     version="1.0.0",

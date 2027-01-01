@@ -10,7 +10,6 @@ dependencies = [
     "pydantic",
     "pydantic-settings",
     "langchain",
-    "langchain-openai",
     "langchain-community",
     "langchain-google-genai",
     "langgraph",

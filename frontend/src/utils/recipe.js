@@ -53,7 +53,8 @@ export function shoppingLines(recipe) {
   (recipe.substitutions || []).forEach((swap) => {
     const name = swap.substitute || swap.name || '';
     const line = swap.original && name && !NOT_A_SWAP.test(name.trim()) ? closestLine(needed, swap.original) : null;
-    if (line && line.swaps.length < 2) line.swaps.push(swap);
+    const repeated = line?.swaps.some((other) => (other.substitute || other.name) === name);
+    if (line && !repeated && line.swaps.length < 2) line.swaps.push(swap);
   });
   return lines;
 }

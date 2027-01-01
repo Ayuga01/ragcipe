@@ -25,7 +25,7 @@ function SaveButton({ state, onSave }) {
   );
 }
 
-export default function RecipesPage({ recipes, ingredients, checks, setChecks, onFind, finding }) {
+export default function RecipesPage({ recipes, ingredients, profile, checks, setChecks, onFind, finding }) {
   const { state } = useLocation();
   const [saves, setSaves] = useState({});
   const [deal] = useState(() => Boolean(state?.search) && state.search !== lastDealt);
@@ -63,6 +63,7 @@ export default function RecipesPage({ recipes, ingredients, checks, setChecks, o
       basePath="/recipes"
       backLabel="All recipes"
       showMissing
+      profile={profile}
       checks={checks}
       setChecks={setChecks}
       deal={deal}

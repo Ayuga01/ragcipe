@@ -7,7 +7,7 @@ Loads settings from environment variables and .env file.
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load variables into os.environ so LangChain (OpenAI, Tavily, etc.) can pick them up automatically
+# Load variables into os.environ so LangChain (Tavily, etc.) can pick them up automatically
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,13 +23,13 @@ class Settings(BaseSettings):
     )
 
     # --- API Keys ---
-    OPENAI_API_KEY: str = ""
     TAVILY_API_KEY: str = ""
     GOOGLE_API_KEY: str = ""
 
     # --- Model Defaults ---
-    OPENAI_MODEL: str = "gpt-4o"
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MAIN_MODEL: str = "gemini-helium"  # recipes, swaps and chat
+    GEMINI_FAST_MODEL: str = "gemini-3.5-flash-lite"  # photos and web results
+    GEMINI_BACKUP_MODEL: str = "gemini-3.8-flash"
     # Stored vectors only work with the model that made them: re-ingest after changing it.
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 

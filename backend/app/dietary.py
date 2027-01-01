@@ -24,7 +24,8 @@ _WHEAT = (
     "fettuccine, linguine, ravioli, tortellini, vermicelli, panko, tortilla, bun, roll, "
     "baguette, pita, bagel, croissant, biscuit, pastry, crouton, phyllo, filo, naan, "
     "roti, chapati, cake, cookie, pretzel, pie crust, pie shell, pizza crust, "
-    "pizza dough, soy sauce, teriyaki, hoisin"
+    "pizza dough, soy sauce, teriyaki, hoisin, oyster sauce, ponzu, gochujang, farro, "
+    "spelt, freekeh, matzo, matzah, udon, ramen, wonton, brioche, roux, farina, graham"
 )
 _WHEAT_SAFE = (
     "rice noodle, glass noodle, rice vermicelli, rice flour, corn flour, almond flour, "
@@ -43,35 +44,41 @@ _GROUPS: dict[str, tuple[str, str]] = {
         _PORK + ", chicken, beef, turkey, lamb, mutton, veal, duck, goat, venison, "
         "bison, rabbit, sausage, steak, meat, meatball, hamburger, frankfurter, "
         "hot dog, brisket, liver, suet, pastrami, bologna, oxtail",
-        "goat cheese, goat milk",
+        "goat cheese, goat milk, crab meat, lobster meat, clam meat, coconut meat",
     ),
     "fish": (
         "fish, salmon, tuna, cod, anchovy, tilapia, trout, halibut, sardine, haddock, "
-        "mackerel, snapper, catfish, flounder, swordfish, caviar, worcestershire",
+        "mackerel, snapper, catfish, flounder, swordfish, caviar, worcestershire, surimi, caesar dressing, "
+        "imitation crab",
         "",
     ),
     "shellfish": (
         "shellfish, shrimp, prawn, crab, crabmeat, lobster, clam, mussel, oyster, "
-        "scallop, crawfish, crayfish, squid, calamari, octopus",
+        "scallop, crawfish, crayfish, squid, calamari, octopus, scampi, langoustine",
         "oyster mushroom, oyster cracker",
     ),
     "dairy": (
         "milk, butter, cheese, cream, creme, yogurt, yoghurt, ghee, paneer, curd, "
         "buttermilk, whey, casein, mozzarella, parmesan, cheddar, ricotta, feta, "
-        "mascarpone, brie, gouda, provolone, velveeta, custard, half and half",
+        "mascarpone, brie, gouda, provolone, velveeta, custard, half and half, pesto, "
+        "bechamel, kefir, quark, halloumi, camembert, gruyere, pecorino, romano, asiago, "
+        "parmigiano, dulce de leche, hollandaise, caesar dressing, ranch dressing",
         "coconut milk, coconut cream, coconut butter, coconut yogurt, almond milk, "
         "soy milk, oat milk, rice milk, cashew milk, nut milk, peanut butter, "
         "almond butter, cashew butter, nut butter, cocoa butter, apple butter, "
         "sunflower butter, cream of tartar, cream of coconut, butter lettuce, "
-        "butter bean, bean curd",
+        "butter bean, bean curd, romano bean, romano pepper, romano tomato",
     ),
-    "egg": ("egg, mayonnaise, mayo, meringue, aioli", ""),
+    # "Egg substitute" is not safe: it is usually egg whites.
+    "egg": ("egg, mayonnaise, mayo, meringue, aioli, hollandaise, bearnaise, custard, "
+            "brioche, caesar dressing, ranch dressing", "egg replacer, flax egg, chia egg, custard powder"),
     "honey": ("honey", ""),
     "peanut": ("peanut, groundnut", ""),
     "tree_nut": (_TREE_NUT, "water chestnut"),
     "soy": (
         "soy, soya, soybean, tofu, edamame, tempeh, miso, tamari, shoyu, teriyaki, "
-        "hoisin, bean curd",
+        "hoisin, bean curd, oyster sauce, ponzu, gochujang, doenjang, natto, "
+        "black bean sauce, bean paste, worcestershire",
         "",
     ),
     "wheat": (_WHEAT, _WHEAT_SAFE),
@@ -86,14 +93,58 @@ _GROUPS: dict[str, tuple[str, str]] = {
     "root": ("potato, carrot, radish, beet, turnip, ginger", ""),
     "mushroom": ("mushroom", ""),
 }
+# The same foods, but lactose-free milk is fine here and not for an allergy.
+_GROUPS["lactose"] = _GROUPS["dairy"]
 _RULES = {
     name: (_phrases(words), _phrases(safe) if safe else ())
     for name, (words, safe) in _GROUPS.items()
 }
 
-_ANIMAL = {"pork", "meat", "fish", "shellfish", "dairy", "egg", "honey"}
-_PLANT_BASED_RE = re.compile(
-    r" (?:vegan|plant based|vegetarian|meatless|eggless|imitation)(?: \w+){1,2}"
+_FLESH = {"pork", "meat", "fish", "shellfish"}
+_ANIMAL = _FLESH | {"dairy", "lactose", "egg", "honey"}
+_VEGAN_RE = re.compile(
+    r" (?:vegan|plant based|(?:oat|soy|coconut|rice|pea) based)(?: \w+){1,2}"
+)
+# Oat cream, cashew cheese, coconut whipped cream and so on contain no dairy.
+_PLANT_DAIRY_RE = re.compile(
+    r" (?:oat|soy|coconut|rice|pea|hemp|cashew|almond|hazelnut|macadamia|nut)"
+    r"(?: (?:cooking|whipped|whipping|heavy|sour))?"
+    r" (?:milk|cream|creme|yogurt|yoghurt|cheese|butter)(?= )"
+)
+_MEATLESS_RE = re.compile(r" (?:vegetarian|meatless)(?: \w+){1,2}")
+
+# "Nut-free" labels that clear a group.
+_FREE_LABELS: dict[str, tuple[str, ...]] = {
+    "dairy": ("dairy",), "lactose": ("lactose", "dairy"), "egg": ("egg",),
+    "peanut": ("peanut", "nut"), "tree_nut": ("nut",), "soy": ("soy",),
+    "wheat": ("wheat",), "gluten": ("gluten",), "sesame": ("sesame",), "fish": ("fish",),
+    "shellfish": ("shellfish",), "alcohol": ("alcohol",), "meat": ("meat",), "pork": ("pork",),
+}
+# "chicken, in place of the shrimp" has no shrimp.
+_REPLACED_RE = re.compile(
+    r"\b(?:in place of|instead of|replac(?:es|ing)|substitute for|without)"
+    r"(?:\s+(?!use\b|or\b|and\b|with\b)[\w-]+){1,3}",
+    re.IGNORECASE,
+)
+# "nut-free and dairy-free pesto" is one food with two labels...
+_LABEL_JOIN_RE = re.compile(r"([- ]free)\s*(?:,|and|or|&|\s)+\s*(?=[\w-]+[- ]free\b)", re.IGNORECASE)
+# ...but "butter or dairy-free margarine" is two foods.
+_ALTERNATIVES_RE = re.compile(r"\bor\b|\bwith\b|\bplus\b|[/;]", re.IGNORECASE)
+
+# Words that in a method mean the dish, a tool or an action.
+_STEP_WORDS = {"roll", "bun", "cake", "cookie", "biscuit", "pastry", "pie crust"}
+_NOT_FOOD_RE = re.compile(
+    r"\bcream(?:ing)?\s+(?=the\b|together\b|until\b)|\bbutter kni(?:fe|ves)\b|\b\w+[- ]shaped?\b",
+    re.IGNORECASE,
+)
+
+# In a chat answer, "avoid adding parmesan" and "wheat pasta conflicts with your
+# allergy" are warnings, not suggestions. "Avoid overcooking the shrimp" is not.
+_WARNED_RE = re.compile(
+    r"\b(?:avoid|skip|leave out|omit|steer clear of)\s+(?:(?:adding|using|eating)\s+)?"
+    r"(?!\w+ing\b)(?:(?!\b(?:and|then) (?:use|add|try|stir)\b|\bbut\b)[^,.;:!?\n])*"
+    r"|[^.!?\n]*\b(?:conflicts? with|(?:is|are)(?: not|n['’]t) (?:safe|suitable))\b",
+    re.IGNORECASE,
 )
 
 _DIETS: dict[str, set[str]] = {
@@ -107,7 +158,7 @@ _ALLERGIES: dict[str, set[str]] = {
     "peanuts": {"peanut"},
     "tree_nuts": {"tree_nut"},
     "dairy": {"dairy"},
-    "lactose": {"dairy"},
+    "lactose": {"lactose"},
     "eggs": {"egg"},
     "soy": {"soy"},
     "wheat": {"wheat"},
@@ -148,31 +199,105 @@ def target_cuisines(profile: dict) -> set[str]:
     return set() if "any" in keys else keys
 
 
-def _contains(ingredient: str, group: str) -> bool:
-    words, safe = _RULES[group]
-    text = f" {' '.join(tokenise(ingredient))} "
-    if f" {group} free " in text or (group == "dairy" and " lactose free " in text):
-        return False
-    if group in _ANIMAL:
-        text = _PLANT_BASED_RE.sub(" ", text)
-    for phrase in safe:
-        text = text.replace(f" {phrase} ", " ")
-    return any(f" {word} " in text for word in words)
-
-
-def violations(ingredients: list[str], profile: dict) -> list[str]:
-    """List the ways these ingredients break the user's dietary profile."""
+def _banned_groups(profile: dict) -> set[str]:
     banned: set[str] = set(_DIETS.get(profile.get("diet_type") or "", set()))
     for item in (profile.get("allergies") or []) + (profile.get("intolerances") or []):
         banned |= _ALLERGIES.get(item, set())
     for item in profile.get("religious_restrictions") or []:
         banned |= _RELIGIOUS.get(item, set())
+    return banned
+
+
+def _found(text: str, group: str) -> list[str]:
+    """The words in ``text`` that signal a food group."""
+    words, safe = _RULES[group]
+    found: list[str] = []
+    for part in _ALTERNATIVES_RE.split(_LABEL_JOIN_RE.sub(r"\1 ", _REPLACED_RE.sub(" ", text))):
+        # Keep commas, so "rice, milk" is not read as rice milk.
+        part = f" {' | '.join(' '.join(tokenise(piece)) for piece in part.split(','))} "
+        if any(f" {label} free " in part for label in _FREE_LABELS.get(group, ())):
+            continue
+        if group in _ANIMAL:
+            part = _VEGAN_RE.sub(" ", part)
+        if group in ("dairy", "lactose"):
+            part = _PLANT_DAIRY_RE.sub(" ", part)
+        if group in _FLESH:
+            part = _MEATLESS_RE.sub(" ", part)
+        for phrase in safe:
+            part = part.replace(f" {phrase} ", " ")
+        found += [word for word in words if f" {word} " in part]
+    return found
+
+
+def violations(ingredients: list[str], profile: dict) -> list[str]:
+    """List the ways these ingredients break the user's dietary profile."""
+    banned = sorted(_banned_groups(profile))
     disliked = [set(tokenise(d)) for d in profile.get("disliked_ingredients") or []]
 
     found: list[str] = []
     for ingredient in ingredients:
-        found += [f"{ingredient} ({g})" for g in sorted(banned) if _contains(ingredient, g)]
-        words = set(tokenise(ingredient))
+        found += [f"{ingredient} ({g})" for g in banned if _found(ingredient, g)]
+        words = set(tokenise(_REPLACED_RE.sub(" ", ingredient)))
         if any(d and d <= words for d in disliked):
             found.append(f"{ingredient} (disliked)")
     return found
+
+
+def mentions(text: str, profile: dict) -> list[str]:
+    """Foods the user avoids that appear in free text, such as a chat answer."""
+    text = _NOT_FOOD_RE.sub(" ", text)
+    words = [w for g in sorted(_banned_groups(profile)) for w in _found(text, g)]
+    return [w for w in dict.fromkeys(words) if w not in _STEP_WORDS]
+
+
+def risky_advice(answer: str, recipe_ingredients: list[str], profile: dict) -> list[str]:
+    """Foods a chat answer seems to suggest although the user avoids them."""
+    words = mentions(_WARNED_RE.sub(" ", answer), profile)
+    if violations(recipe_ingredients, profile):
+        return words
+    # The recipe is safe, so its own "pasta" is the gluten-free one it lists.
+    listed = {word for i in recipe_ingredients for word in tokenise(i)}
+    return [w for w in words if w not in listed]
+
+
+def step_violations(steps: list[str], ingredients: list[str], profile: dict) -> list[str]:
+    """Steps that use a food the user avoids and the ingredients don't list.
+
+    "Melt the butter" is fine when the ingredient is vegan butter, so words
+    that appear in the (already checked) ingredients are not reported.
+    """
+    listed = f" {' '.join(word for i in ingredients for word in [*tokenise(i), '|'])} "
+    return [
+        f"{step} ({word})"
+        for step in steps
+        for word in mentions(step, profile)
+        if f" {word} " not in listed
+    ]
+
+
+def _listing(items: list[str]) -> str:
+    return ", ".join(str(i).replace("_", " ") for i in items if i and i != "none")
+
+
+_DIET_MEANING = {
+    "vegan": "vegan (no meat, fish, dairy, eggs or honey)",
+    "vegetarian": "vegetarian (no meat, fish or eggs; dairy is fine)",
+    "eggetarian": "vegetarian with eggs (no meat or fish)",
+    "pescatarian": "pescatarian (no meat; fish is fine)",
+}
+
+
+def describe_needs(profile: dict) -> str:
+    """The user's restrictions as sentences for a prompt; empty if there are none."""
+    parts: list[str] = []
+    if allergies := _listing(profile.get("allergies") or []):
+        parts.append(f"They are allergic to {allergies}.")
+    if intolerances := _listing(profile.get("intolerances") or []):
+        parts.append(f"They cannot tolerate {intolerances}.")
+    if diet := _DIET_MEANING.get(profile.get("diet_type") or ""):
+        parts.append(f"They are {diet}.")
+    if religious := _listing(profile.get("religious_restrictions") or []):
+        parts.append(f"Their food must be {religious}.")
+    if disliked := _listing(profile.get("disliked_ingredients") or []):
+        parts.append(f"They don't eat {disliked}.")
+    return " ".join(parts)

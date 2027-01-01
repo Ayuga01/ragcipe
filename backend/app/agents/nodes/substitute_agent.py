@@ -11,6 +11,8 @@ import logging
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.llm import ask, parse_json_list
+from app.dietary import describe_needs, violations
+from app.ingredients import tokenise
 from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
@@ -29,7 +31,10 @@ IMPORTANT rules:
 - NEVER suggest an ingredient that violates their intolerances
 - NEVER suggest an ingredient that violates their diet type
   (e.g. no meat for vegetarians, no dairy for vegans)
-- Prefer substitutions from the user's available ingredients
+- Suggest what a good cook would really use in that role. Prefer the user's
+  available ingredients only when they do the same job.
+- Leave out an ingredient that has no good substitute
+- Name the exact food, such as "oat milk" rather than "plant-based milk"
 - Provide a clear reason why the substitution works
 
 Return a JSON array where each object has:
@@ -40,6 +45,20 @@ Return a JSON array where each object has:
 
 Return ONLY the JSON array. No other text.
 """
+
+
+def _usable(substitutions: list[dict], profile: dict) -> list[dict]:
+    """Drop swaps that are empty, change nothing, or break the user's profile."""
+    kept: list[dict] = []
+    for swap in substitutions:
+        name = str(swap.get("substitute") or "").strip()
+        if not name or set(tokenise(name)) <= set(tokenise(str(swap.get("original") or ""))):
+            continue
+        if problems := violations([name], profile):
+            logger.warning("Dropped swap: %s", "; ".join(problems))
+            continue
+        kept.append(swap)
+    return kept
 
 
 def substitute_agent_node(state: RecipeGraphState) -> dict:
@@ -60,7 +79,7 @@ def substitute_agent_node(state: RecipeGraphState) -> dict:
     context = (
         f"Missing ingredients: {', '.join(missing)}\n\n"
         f"User's available ingredients: {', '.join(ingredients)}\n\n"
-        f"Dietary profile:\n{json.dumps(profile, indent=2)}"
+        f"Dietary profile:\n{json.dumps(profile, indent=2)}\n\n{describe_needs(profile)}"
     )
 
     try:
@@ -69,10 +88,10 @@ def substitute_agent_node(state: RecipeGraphState) -> dict:
                 SystemMessage(content=_SYSTEM_PROMPT),
                 HumanMessage(content=context),
             ],
-            temperature=0.3,
+            as_json=True,
         )
 
-        substitutions = parse_json_list(reply)
+        substitutions = _usable(parse_json_list(reply), profile)
         logger.info("Generated %d substitution suggestions.", len(substitutions))
 
         return {
