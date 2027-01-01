@@ -92,6 +92,7 @@ class Recipe(BaseModel):
     difficulty: str
     servings: int
     source: Literal["recipe book", "web"]
+    source_url: str = ""
     cuisine: str = ""
     dietary_tags: list[str] = Field(default_factory=list)
     missing_ingredients: list[str] = Field(default_factory=list)

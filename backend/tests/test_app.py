@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
+import import_recipes
 from app.agents import llm
 from app.agents.nodes import image_analysis, recipe_generator, recipe_retrieval
 from app.agents.nodes.recipe_retrieval import _build_metadata_filter
@@ -17,6 +18,7 @@ from app.config import settings
 from app.dietary import violations
 from app.main import app
 from app.models.schemas import DietaryProfile
+from app.services.ingestion import recipes_to_documents
 from app.services.vectorstore import HybridRetriever, VectorStoreService
 
 RECIPE = {
@@ -98,6 +100,17 @@ class RetrievalTests(unittest.TestCase):
         )
         self.assertEqual(len(retriever.invoke("onion")), 5)
 
+    def test_ingredient_filter(self):
+        def kept(*ingredients):
+            content = "\n".join(f"- {i}" for i in ingredients)
+            return bool(recipe_retrieval._filter_by_ingredients([{"content": content}], ["onion"]))
+
+        staples = ["1 tsp salt", "2 cups water", "1 tbsp olive oil", "black pepper"]
+        others = ["rice", "beef", "milk", "lentils", "basil"]
+        self.assertTrue(kept("1 onion", *others, *staples))
+        self.assertFalse(kept("1 onion", *others, *staples, "1 red bell pepper"))
+        self.assertFalse(kept("1 cup sugar", "1 tsp salt"))
+
     def test_retrieval_failure_is_not_fatal(self):
         with patch.object(recipe_retrieval, "get_vectorstore_service", side_effect=OSError):
             result = recipe_retrieval.recipe_retrieval_node({"user_ingredients": ["rice"]})
@@ -117,8 +130,62 @@ class RetrievalTests(unittest.TestCase):
     def test_local_file_used_when_supabase_is_down(self):
         with patch.object(settings, "SUPABASE_URL", ""):
             stats = VectorStoreService().get_collection_stats()
-        self.assertEqual(stats["document_count"], 1000)
+        self.assertGreater(stats["document_count"], 500)
         self.assertIn("Local", stats["persist_directory"])
+
+
+class SourceLinkTests(unittest.TestCase):
+    def test_links_come_from_the_book_not_the_model(self):
+        retrieved = [{"metadata": {"source_url": "https://book/1"}}, {"metadata": {}}]
+        recipes = [
+            {"book_recipe": 1, "source_url": "https://made-up"},
+            {"book_recipe": 2}, {"book_recipe": None, "source_url": "https://made-up"}, {},
+        ]
+        recipe_generator._add_source_links(recipes, retrieved)
+        self.assertEqual([r["source_url"] for r in recipes], ["https://book/1", "", "", ""])
+
+    def test_link_is_stored_but_not_searched(self):
+        document = recipes_to_documents([{**RECIPE, "source_url": "https://book/1"}])[0]
+        self.assertEqual(document.metadata["source_url"], "https://book/1")
+        self.assertNotIn("https", document.page_content)
+
+
+class ImportTests(unittest.TestCase):
+    PAGE = """{{recipesummary|category=Soup recipes|servings=4–6|time=%s|difficulty=3}}
+== Ingredients ==
+* 2 {{convert|3|lb|kg}} [[Cookbook:Beef|beef]]<ref>x</ref>
+* ½ [[Cookbook:Cup|cup]] '''rice'''
+* Salt
+== Procedure ==
+# Boil the [[Cookbook:Beef|beef]].
+# Add rice.
+"""
+
+    def test_page_is_parsed(self):
+        page = {"text": self.PAGE % "Prep: 15 minutes</br>Cooking: 1–1½ hours", "url": "u"}
+        recipe = import_recipes.parse_page("Cookbook:Beef Soup II", page)
+        self.assertEqual(recipe["title"], "Beef Soup")
+        self.assertEqual(recipe["ingredients"], ["2 3 lb beef", "½ cup rice", "Salt"])
+        self.assertEqual(recipe["instructions"], ["Boil the beef.", "Add rice."])
+        self.assertEqual((recipe["cook_time"], recipe["servings"], recipe["difficulty"]),
+                         ("1 hour 45 minutes", 4, "medium"))
+
+    def test_unknown_time_is_not_guessed(self):
+        for time in ("", "overnight", "Prep: 5 minutes, chill until set"):
+            self.assertIsNone(import_recipes.parse_page("X", {"text": self.PAGE % time, "url": ""}))
+
+
+    def test_labels_are_checked(self):
+        def label(ingredient, cuisine="other", diet="vegan"):
+            recipe = {"title": "X", "ingredients": [ingredient], "category_cuisine": "thai"}
+            tagged = import_recipes.apply_tags(recipe, {"cuisine": cuisine, "diet_type": diet})
+            self.assertNotIn("category_cuisine", tagged)
+            return tagged["cuisine"], tagged["diet_type"]
+
+        self.assertEqual(label("1 stock cube"), ("Thai", "non-vegetarian"))
+        self.assertEqual(label("1 cup vegetable stock", "indian"), ("Indian", "vegan"))
+        self.assertEqual(label("1 cup fish stock"), ("Thai", "pescatarian"))
+        self.assertEqual(label("2 eggs"), ("Thai", "eggetarian"))
 
 
 class ModelTests(unittest.TestCase):

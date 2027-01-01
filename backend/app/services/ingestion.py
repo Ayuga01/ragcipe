@@ -179,7 +179,7 @@ class IngestionService:
             else:
                 parts.append(f"Instructions: {instructions}")
         # Include any remaining keys
-        skip = {"title", "cuisine", "ingredients", "instructions"}
+        skip = {"title", "cuisine", "ingredients", "instructions", "source_url"}
         for key, val in recipe.items():
             if key not in skip and val:
                 parts.append(f"{key}: {val}")
@@ -197,4 +197,6 @@ class IngestionService:
             )
         if diet := recipe.get("diet_type"):
             meta["diet_type"] = str(diet).lower()
+        if url := recipe.get("source_url"):
+            meta["source_url"] = str(url)
         return meta
