@@ -6,7 +6,7 @@ create table if not exists public.documents (
   id uuid primary key default gen_random_uuid(),
   content text not null,
   metadata jsonb not null default '{}'::jsonb,
-  embedding extensions.vector(1536) not null  -- text-embedding-3-small
+  embedding extensions.vector(1536) not null  -- gemini-embedding-001
 );
 
 create or replace function public.match_documents(

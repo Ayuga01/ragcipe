@@ -9,7 +9,8 @@ A full-stack recipe assistant with a FastAPI backend, LangGraph agent flow, Supa
 ```text
 backend/
   app/                  FastAPI app, LangGraph nodes, ingestion services
-  data/sample_recipes.json
+  data/recipes_tagged.json  the recipe book
+  import_recipes.py     builds the recipe book from the Wikibooks Cookbook
   pyproject.toml        uv project metadata
   uv.lock
 frontend/
@@ -36,7 +37,7 @@ SUPABASE_KEY=...
 ADMIN_TOKEN=...
 ```
 
-`OPENAI_API_KEY` is used for recipes, chat and embeddings. `GOOGLE_API_KEY` is required for image ingredient detection, and Gemini also takes over recipes and chat if OpenAI fails. `TAVILY_API_KEY` is optional; if it is missing, the backend skips web search and still generates from local retrieval plus the user's ingredients.
+`OPENAI_API_KEY` is used for recipes and chat. `GOOGLE_API_KEY` is required for image ingredient detection and for embeddings, and Gemini also takes over recipes and chat if OpenAI fails. `TAVILY_API_KEY` is optional; if it is missing, the backend skips web search and still generates from local retrieval plus the user's ingredients.
 
 `SUPABASE_KEY` must be the `service_role` key; keep it on the server. If Supabase is unreachable or empty, the backend searches `data/recipes_tagged.json` by keyword instead, and saved recipes are unavailable.
 
@@ -98,7 +99,15 @@ curl http://localhost:8000/api/collection-stats
 
 You can also upload the file from the Library page in the frontend.
 
-Cuisine and diet filters need each recipe to have `cuisine` and `diet_type`. `tag_recipes.py` adds them to `sample_recipes.json` with an LLM and writes `data/recipes_tagged.json`.
+Cuisine and diet filters need each recipe to have `cuisine` and `diet_type`.
+
+Google's free plan limits embeddings per minute, so uploading the whole file at once fails on it. Split it into files of about 50 recipes and upload one a minute, or use a paid key.
+
+## Recipe Data
+
+The recipes come from the [Wikibooks Cookbook](https://en.wikibooks.org/wiki/Cookbook:Table_of_Contents), by its contributors, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `data/recipes_tagged.json` is an adapted version under the same licence, and each recipe keeps a link to its page.
+
+`uv run python import_recipes.py` rebuilds the file. It keeps only recipes that state a cooking time, servings and difficulty, then adds cuisine and diet labels with an LLM and checks the diet labels against the ingredient rules in `app/dietary.py`.
 
 ## Main Flow
 
