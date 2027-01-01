@@ -79,7 +79,7 @@ _GROUPS: dict[str, tuple[str, str]] = {
         "soy, soya, soybean, tofu, edamame, tempeh, miso, tamari, shoyu, teriyaki, "
         "hoisin, bean curd, oyster sauce, ponzu, gochujang, doenjang, natto, "
         "black bean sauce, bean paste, worcestershire",
-        "",
+        "chickpea tofu, soy free tofu, pumpkin seed tofu",
     ),
     "wheat": (_WHEAT, _WHEAT_SAFE),
     "gluten": (_WHEAT + ", barley, rye, malt, beer", _WHEAT_SAFE + ", ginger beer, root beer"),
@@ -281,4 +281,30 @@ def describe_needs(profile: dict) -> str:
         parts.append(f"Their food must be {religious}.")
     if disliked := _listing(profile.get("disliked_ingredients") or []):
         parts.append(f"They don't eat {disliked}.")
+    return " ".join(parts)
+
+
+_PREFERENCES = {
+    "protein_preference": {"high_protein": "high in protein", "low_protein": "low in protein"},
+    "calorie_preference": {"low_calorie": "low in calories", "high_calorie": "high in calories"},
+    "carb_preference": {"low_carb": "low in carbs", "keto": "keto (almost no carbs)"},
+    "sweetness": {
+        "savory_only": "savoury, not sweet", "slightly_sweet": "only slightly sweet",
+        "sweet": "sweet", "dessert": "a dessert",
+    },
+    "skill_level": {
+        "beginner": "easy for a beginner, with simple steps",
+        "advanced": "interesting for an advanced cook",
+    },
+}
+
+
+def describe_preferences(profile: dict) -> str:
+    """What the user would like, but doesn't need; empty if they have no preference."""
+    parts: list[str] = []
+    liked = [names[v] for key, names in _PREFERENCES.items() if (v := profile.get(key)) in names]
+    if liked:
+        parts.append(f"They would like food that is {'; '.join(liked)}.")
+    if notes := (profile.get("additional_notes") or "").strip():
+        parts.append(f'They also wrote: "{notes}"')
     return " ".join(parts)

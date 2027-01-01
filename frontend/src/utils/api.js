@@ -46,6 +46,13 @@ export const api = {
       }),
     }).then(parseResponse),
 
+  findSwaps: (recipe, ingredients, dietaryProfile) =>
+    fetch(`${API_BASE}/find-swaps`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipe, ingredients, dietary_profile: dietaryProfile }),
+    }).then(parseResponse),
+
   adaptMethod: (recipe, swaps, dietaryProfile) =>
     fetch(`${API_BASE}/adapt-method`, {
       method: 'POST',

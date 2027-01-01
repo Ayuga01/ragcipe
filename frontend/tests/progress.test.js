@@ -12,10 +12,12 @@ const answer = (...chunks) => new Response(new ReadableStream({
 const bytes = (text) => new TextEncoder().encode(text);
 
 test('the web step only shows when the web is searched', () => {
-  assert.deepEqual(states([]), ['book:next', 'choose:next', 'swaps:next']);
-  assert.deepEqual(states(['book']), ['book:now', 'choose:next', 'swaps:next']);
-  assert.deepEqual(states(['book', 'choose']), ['book:done', 'choose:now', 'swaps:next']);
-  assert.deepEqual(states(['book', 'web']), ['book:done', 'web:now', 'choose:next', 'swaps:next']);
+  assert.deepEqual(states([]), ['book:next', 'choose:next']);
+  assert.deepEqual(states(['book']), ['book:now', 'choose:next']);
+  assert.deepEqual(states(['book', 'choose']), ['book:done', 'choose:now']);
+  // A server from before swaps were found separately still reports that step.
+  assert.deepEqual(states(['book', 'choose', 'swaps']), ['book:done', 'choose:now']);
+  assert.deepEqual(states(['book', 'web']), ['book:done', 'web:now', 'choose:next']);
 });
 
 test('the sentence follows the step', () => {
