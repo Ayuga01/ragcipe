@@ -5,7 +5,7 @@ import Plate from './Plate';
 import RecipeChat from './RecipeChat';
 import { useSwappedMethod } from '../hooks/useSwappedMethod';
 import { foodLook, recipeTint } from '../utils/foods';
-import { recipeFacts, recipeOrigin, recipeTitle, shoppingLines, withSwaps } from '../utils/recipe';
+import { recipeFacts, recipeOrigin, recipeSite, recipeTitle, shoppingLines, withSwaps } from '../utils/recipe';
 import './RecipeDetail.css';
 
 function Ingredient({ line, value, swappedText, onChange }) {
@@ -74,6 +74,7 @@ function SwapNote({ swaps, method }) {
 export default function RecipeDetail({
   id, recipe, basePath, backLabel, renderAction, checks = {}, setCheck, showMissing = false, profile, chat, setChat,
 }) {
+  const site = recipeSite(recipe);
   const shopping = shoppingLines(recipe);
   const order = showMissing ? [...shopping].sort((a, b) => b.need - a.need) : shopping;
   const valueOf = (line) => checks[line.text] ?? (showMissing && !line.need);
@@ -110,6 +111,11 @@ export default function RecipeDetail({
             <p className="recipe__credit">
               Adapted from the <a href={recipe.source_url} target="_blank" rel="noreferrer">Wikibooks Cookbook</a>
               {' '}under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+            </p>
+          ) : null}
+          {site ? (
+            <p className="recipe__credit">
+              Adapted from a recipe on <a href={recipe.source_url} target="_blank" rel="noreferrer">{site}</a>
             </p>
           ) : null}
           <div className="recipe__action">{renderAction({ recipe: cooking, swaps, waiting: method.waiting })}</div>
