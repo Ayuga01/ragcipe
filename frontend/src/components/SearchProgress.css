@@ -1,0 +1,102 @@
+.progress {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  text-align: center;
+}
+
+.progress__steps {
+  display: flex;
+  justify-content: center;
+  width: min(100%, 30rem);
+}
+
+.progress__steps li {
+  position: relative;
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.25rem;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  line-height: 1.2;
+}
+
+/* The line back to the step before, filled once that step is done. */
+.progress__steps li + li::before {
+  content: '';
+  position: absolute;
+  top: calc(0.875rem - 2px);
+  right: calc(50% + 1.125rem);
+  left: calc(-50% + 1.125rem);
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--leaf) 0 0) left / 0 100% no-repeat var(--rim);
+  transition: background-size 0.4s ease-out;
+}
+
+.progress__steps li:is([data-state='done'], [data-state='now'])::before {
+  background-size: 100% 100%;
+}
+
+.progress__steps svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: var(--enamel);
+  stroke: var(--rim);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: fill 0.25s, stroke 0.25s;
+}
+
+.progress__steps path {
+  fill: none;
+  stroke: #fff;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.progress__steps [data-state='now'] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.progress__steps [data-state='now'] svg {
+  fill: var(--butter);
+  stroke: var(--cobalt);
+  animation: simmer 0.9s ease-in-out infinite alternate;
+}
+
+.progress__steps [data-state='done'] svg {
+  fill: var(--leaf);
+  stroke: var(--leaf);
+}
+
+.progress__steps [data-state='done'] path {
+  stroke: #fff;
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition: stroke-dashoffset 0.3s 0.1s ease-out;
+}
+
+@keyframes simmer {
+  to {
+    scale: 1.16;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress__steps [data-state='now'] svg {
+    animation: none;
+  }
+
+  .progress__steps li::before,
+  .progress__steps svg,
+  .progress__steps [data-state='done'] path {
+    transition: none;
+  }
+}

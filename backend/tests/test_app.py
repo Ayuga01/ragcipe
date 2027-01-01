@@ -1,8 +1,9 @@
 """Offline tests: every model, database and web call is replaced."""
 
+import asyncio
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -431,6 +432,52 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.generate({"final_recipes": []}).json()["recipes"], [])
         failed = self.generate({"final_recipes": [], "error": "boom"})
         self.assertEqual(failed.status_code, 502)
+
+    def progress(self, run):
+        with patch.object(routes, "run_recipe_graph", run):
+            response = self.client.post(
+                "/api/generate-recipes",
+                json={"ingredients": ["onion"]},
+                headers={"accept": "application/x-ndjson"},
+            )
+        self.assertEqual(response.status_code, 200)
+        return [json.loads(line) for line in response.text.splitlines()]
+
+    def test_search_reports_its_steps_then_the_result(self):
+        async def run(on_step, **_):
+            on_step("book")
+            on_step("choose")
+            return {"final_recipes": [dict(RECIPE)]}
+
+        *steps, last = self.progress(run)
+        self.assertEqual(steps, [{"step": "book"}, {"step": "choose"}])
+        self.assertEqual(last["result"]["recipes"][0]["servings"], 4)
+
+    def test_search_reports_an_error_after_it_has_started(self):
+        async def run(on_step, **_):
+            on_step("book")
+            return {"final_recipes": [], "error": "boom"}
+
+        self.assertEqual(self.progress(run), [{"step": "book"}, {"error": "boom"}])
+
+    def test_refused_search_is_refused_before_it_starts(self):
+        with patch.object(settings, "LIMIT_SEARCHES_PER_HOUR", 0):
+            self.assertEqual(self.search(accept="application/x-ndjson").status_code, 429)
+
+    def test_graph_names_each_step_as_it_starts(self):
+        seen = []
+
+        async def astream(state, stream_mode):
+            yield "values", state
+            for name in ("input_parser", "recipe_retrieval", "recipe_generator"):
+                yield "tasks", {"name": name, "input": {}}
+                yield "tasks", {"name": name, "result": {}}
+            yield "values", {**state, "final_recipes": [RECIPE]}
+
+        with patch.object(graph, "recipe_graph", Mock(astream=astream)):
+            result = asyncio.run(graph.run_recipe_graph(["onion"], on_step=seen.append))
+        self.assertEqual(seen, ["book", "choose"])
+        self.assertEqual(result["final_recipes"], [RECIPE])
 
     def search(self, ip="1.1.1.1", **headers):
         async def run(**_):

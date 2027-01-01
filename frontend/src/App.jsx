@@ -51,6 +51,7 @@ export default function App() {
   const [recipes, setRecipes] = useStoredState('recipes', restoreRecipes);
   const [checks, setChecks] = useStoredState('checks', restoreChecks);
   const [finding, setFinding] = useState(false);
+  const [steps, setSteps] = useState([]); // the search steps started so far
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -93,17 +94,25 @@ export default function App() {
       return;
     }
     setFinding(true);
+    setSteps([]);
     setError('');
     if (pathname !== '/') withTransition(() => navigate('/'));
     try {
-      const response = await api.generateRecipes(ingredients.map((item) => item.name), profile);
+      const response = await api.generateRecipes(
+        ingredients.map((item) => item.name),
+        profile,
+        (step) => setSteps((started) => [...started, step]),
+      );
       const found = (response.recipes || []).map((recipe) => ({ ...recipe, id: crypto.randomUUID() }));
       if (!found.length) {
         setError('No recipes matched. Add more ingredients, or allow more cuisines or cooking time.');
+        setFinding(false);
         return;
       }
       await loadRecipesPage();
       withTransition(() => {
+        // Here rather than sooner, so the button doesn't flash up before the page changes.
+        setFinding(false);
         setRecipes(found);
         setChecks({});
         // Stay put if they have wandered off to another page meanwhile.
@@ -115,7 +124,6 @@ export default function App() {
           ? "Ragcipe's server can't be reached. Check your connection and try again in a minute."
           : err.isLimit ? err.message : `The search failed: ${err.message}`,
       );
-    } finally {
       setFinding(false);
     }
   };
@@ -152,6 +160,7 @@ export default function App() {
                   setProfile={setProfile}
                   onFind={findRecipes}
                   finding={finding}
+                  steps={steps}
                   error={error}
                 />
               }
