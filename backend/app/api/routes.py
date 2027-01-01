@@ -4,17 +4,22 @@ FastAPI route definitions for the Recipe Generator API.
 
 from __future__ import annotations
 
+import hmac
 import logging
 import re
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+import httpx
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 
 from app.agents.graph import run_recipe_graph
 from app.agents.nodes.image_analysis import image_analysis_node
 from app.agents.nodes.substitute_agent import substitute_agent_node
+from app.config import settings
+from app.ingredients import is_available
 from app.models.schemas import (
     DetectIngredientsRequest,
     DetectIngredientsResponse,
@@ -99,6 +104,49 @@ def _attach_substitutions_to_recipes(
     return recipes
 
 
+def _to_recipe(raw: dict) -> Recipe:
+    """Build a Recipe from model output, tolerating loosely typed fields."""
+
+    def strings(key: str) -> list[str]:
+        return [str(item) for item in raw.get(key) or []]
+
+    servings = re.search(r"\d+", str(raw.get("servings") or ""))
+    return Recipe(
+        title=str(raw.get("title") or "Untitled Recipe"),
+        ingredients=strings("ingredients"),
+        instructions=strings("instructions"),
+        cook_time=str(raw.get("cook_time") or "Unknown"),
+        difficulty=str(raw.get("difficulty") or "medium"),
+        servings=int(servings.group()) if servings else 2,
+        source="web" if str(raw.get("source")).lower() == "web" else "recipe book",
+        cuisine=str(raw.get("cuisine") or ""),
+        dietary_tags=strings("dietary_tags"),
+        missing_ingredients=strings("missing_ingredients"),
+        substitutions=raw.get("substitutions") or [],
+    )
+
+
+def _database_error(action: str, exc: Exception) -> HTTPException:
+    """Log a saved-recipes failure and return a readable error."""
+    logger.error("Error %s: %s", action, exc)
+    if isinstance(exc, (httpx.TransportError, ValueError)):
+        return HTTPException(
+            status_code=503,
+            detail="Saved recipes are unavailable: the database can't be reached.",
+        )
+    return HTTPException(status_code=500, detail=str(exc))
+
+
+def require_admin(x_admin_token: str = Header(default="")) -> None:
+    """Allow the request only with the configured admin token."""
+    if not settings.ADMIN_TOKEN:
+        raise HTTPException(
+            status_code=403, detail="Ingestion is disabled. Set ADMIN_TOKEN to enable it."
+        )
+    if not hmac.compare_digest(x_admin_token.encode(), settings.ADMIN_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="Invalid admin token.")
+
+
 # --------------------------------------------------------------------------
 # Health & utility
 # --------------------------------------------------------------------------
@@ -111,7 +159,7 @@ async def health_check() -> dict[str, str]:
 
 
 @router.get("/collection-stats")
-async def collection_stats() -> dict[str, Any]:
+def collection_stats() -> dict[str, Any]:
     """Return vector store collection statistics."""
     try:
         vs = get_vectorstore_service()
@@ -126,7 +174,7 @@ async def collection_stats() -> dict[str, Any]:
 
 
 @router.post("/detect-ingredients", response_model=DetectIngredientsResponse)
-async def detect_ingredients(request: DetectIngredientsRequest):
+def detect_ingredients(request: DetectIngredientsRequest):
     """Detect food ingredients from a base64-encoded image."""
     if not request.image_data:
         raise HTTPException(status_code=400, detail="image_data is required.")
@@ -184,8 +232,10 @@ async def generate_recipes(request: GenerateRecipesRequest):
         logger.error("Recipe graph failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    if result.get("error"):
-        raise HTTPException(status_code=500, detail=result["error"])
+    # A failed side step (image, web search, substitutions) only matters if it
+    # left us with nothing to return.
+    if result.get("error") and not result.get("final_recipes"):
+        raise HTTPException(status_code=502, detail=result["error"])
 
     # Convert raw recipe dicts → validated Recipe models
     raw_recipes: list[dict] = result.get("final_recipes") or []
@@ -197,19 +247,7 @@ async def generate_recipes(request: GenerateRecipesRequest):
     for r in raw_recipes:
         try:
             recipes.append(
-                Recipe(
-                    title=r.get("title", "Untitled Recipe"),
-                    ingredients=r.get("ingredients", []),
-                    instructions=r.get("instructions", []),
-                    cook_time=r.get("cook_time", "Unknown"),
-                    difficulty=r.get("difficulty", "medium"),
-                    servings=r.get("servings", 2),
-                    source=r.get("source", "generated"),
-                    cuisine=r.get("cuisine", ""),
-                    dietary_tags=r.get("dietary_tags", []),
-                    missing_ingredients=r.get("missing_ingredients", []),
-                    substitutions=r.get("substitutions", []),
-                )
+                _to_recipe(r)
             )
         except Exception as exc:
             logger.warning("Skipping invalid recipe: %s", exc)
@@ -226,15 +264,13 @@ async def generate_recipes(request: GenerateRecipesRequest):
 
 
 @router.post("/suggest-alternatives", response_model=list[SubstituteResponse])
-async def suggest_alternatives(request: SubstituteRequest):
+def suggest_alternatives(request: SubstituteRequest):
     """Suggest substitutions for a recipe's missing ingredients."""
     recipe_dict = request.recipe.model_dump()
     missing = [
         ing
         for ing in recipe_dict.get("ingredients", [])
-        if not any(
-            avail.lower() in ing.lower() for avail in request.available_ingredients
-        )
+        if not is_available(ing, request.available_ingredients)
     ]
 
     if not missing:
@@ -277,7 +313,7 @@ async def suggest_alternatives(request: SubstituteRequest):
 # --------------------------------------------------------------------------
 
 @router.post("/recipe-chat", response_model=RecipeChatResponse)
-async def recipe_chat(request: RecipeChatRequest):
+def recipe_chat(request: RecipeChatRequest):
     """Answer questions about a specific recipe."""
     result = recipe_chat_agent(request)
     
@@ -292,8 +328,8 @@ async def recipe_chat(request: RecipeChatRequest):
 # --------------------------------------------------------------------------
 
 
-@router.post("/ingest-recipes")
-async def ingest_recipes(file: UploadFile = File(...)):
+@router.post("/ingest-recipes", dependencies=[Depends(require_admin)])
+def ingest_recipes(file: UploadFile = File(...)):
     """Ingest a recipe file (PDF, TXT, JSON, CSV) into the vector store."""
     if not file.filename:
         raise HTTPException(status_code=400, detail="Filename is required.")
@@ -306,23 +342,14 @@ async def ingest_recipes(file: UploadFile = File(...)):
             f"Allowed: {', '.join(_ALLOWED_EXTENSIONS)}",
         )
 
+    tmp_path: Path | None = None
     try:
-        content = await file.read()
-
         # Write to a temporary file so loaders can read from disk
-        with tempfile.NamedTemporaryFile(
-            delete=False,
-            suffix=f".{extension}",
-        ) as tmp:
-            tmp.write(content)
-            tmp_path = tmp.name
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{extension}") as tmp:
+            tmp_path = Path(tmp.name)
+            shutil.copyfileobj(file.file, tmp)
 
-        service = IngestionService()
-        chunks_added = service.ingest_file(tmp_path, extension)
-
-        # Clean up
-        Path(tmp_path).unlink(missing_ok=True)
-
+        chunks_added = IngestionService().ingest_file(str(tmp_path), extension)
         return {
             "status": "success",
             "filename": file.filename,
@@ -332,6 +359,9 @@ async def ingest_recipes(file: UploadFile = File(...)):
     except Exception as exc:
         logger.error("Ingestion failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+    finally:
+        if tmp_path:
+            tmp_path.unlink(missing_ok=True)
 
 
 # --------------------------------------------------------------------------
@@ -339,7 +369,7 @@ async def ingest_recipes(file: UploadFile = File(...)):
 # --------------------------------------------------------------------------
 
 @router.post("/recipes/save", response_model=SavedRecipeResponse)
-async def save_recipe(request: SaveRecipeRequest):
+def save_recipe(request: SaveRecipeRequest):
     """Save a recipe for a user session."""
     try:
         db = get_database_service()
@@ -347,12 +377,13 @@ async def save_recipe(request: SaveRecipeRequest):
         if not data:
             raise HTTPException(status_code=500, detail="Failed to save recipe")
         return SavedRecipeResponse(**data)
+    except HTTPException:
+        raise
     except Exception as exc:
-        logger.error("Error saving recipe: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise _database_error("saving recipe", exc) from exc
 
 @router.get("/recipes/saved", response_model=list[SavedRecipeResponse])
-async def get_saved_recipes(session_id: str):
+def get_saved_recipes(session_id: str):
     """Get all saved recipes for a user session."""
     if not session_id:
         raise HTTPException(status_code=400, detail="session_id is required")
@@ -361,11 +392,10 @@ async def get_saved_recipes(session_id: str):
         records = db.get_saved_recipes(session_id)
         return [SavedRecipeResponse(**r) for r in records]
     except Exception as exc:
-        logger.error("Error fetching saved recipes: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise _database_error("fetching saved recipes", exc) from exc
 
 @router.post("/recipes/delete")
-async def delete_saved_recipe(request: DeleteRecipeRequest):
+def delete_saved_recipe(request: DeleteRecipeRequest):
     """Delete a saved recipe."""
     try:
         db = get_database_service()
@@ -373,6 +403,7 @@ async def delete_saved_recipe(request: DeleteRecipeRequest):
         if not success:
             raise HTTPException(status_code=404, detail="Recipe not found or permission denied")
         return {"status": "success"}
+    except HTTPException:
+        raise
     except Exception as exc:
-        logger.error("Error deleting recipe: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise _database_error("deleting recipe", exc) from exc

@@ -10,48 +10,18 @@ import re
 
 from langchain_core.messages import HumanMessage
 
+from app.ingredients import fold, singularise
 from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
 
-# Simple irregular plurals for basic singularisation
-_IRREGULAR: dict[str, str] = {
-    "tomatoes": "tomato",
-    "potatoes": "potato",
-    "cherries": "cherry",
-    "berries": "berry",
-    "strawberries": "strawberry",
-    "blueberries": "blueberry",
-    "raspberries": "raspberry",
-    "mangoes": "mango",
-    "leaves": "leaf",
-    "loaves": "loaf",
-    "halves": "half",
-    "knives": "knife",
-}
-
-
-def _singularise(word: str) -> str:
-    """Naive English singularisation good enough for ingredient names."""
-    w = word.lower().strip()
-    if w in _IRREGULAR:
-        return _IRREGULAR[w]
-    if w.endswith("ies") and len(w) > 4:
-        return w[:-3] + "y"
-    if w.endswith("ves"):
-        return w[:-3] + "f"
-    if w.endswith("ses") or w.endswith("xes") or w.endswith("zes"):
-        return w[:-2]
-    if w.endswith("s") and not w.endswith("ss"):
-        return w[:-1]
-    return w
-
 
 def _normalise(name: str) -> str:
     """Lowercase, strip whitespace / punctuation, and singularise."""
-    cleaned = re.sub(r"[^a-z\s]", "", name.lower().strip())
-    cleaned = " ".join(cleaned.split())  # collapse whitespace
-    return _singularise(cleaned)
+    words = re.sub(r"[^a-z\s]", "", fold(name).replace("-", " ")).split()
+    if words:
+        words[-1] = singularise(words[-1])
+    return " ".join(words)
 
 
 def input_parser_node(state: RecipeGraphState) -> dict:

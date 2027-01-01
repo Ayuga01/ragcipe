@@ -12,3 +12,4 @@ tavily-python
 pypdf
 python-multipart
 supabase
+rank-bm25

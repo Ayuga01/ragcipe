@@ -8,11 +8,14 @@ statistics for the recipe knowledge base.
 
 from __future__ import annotations
 
+import json
 import logging
+import uuid
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
-from supabase.client import Client, create_client
+from supabase.client import Client, create_client, ClientOptions
 from langchain_community.vectorstores.supabase import SupabaseVectorStore
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
@@ -20,11 +23,19 @@ from langchain_core.retrievers import BaseRetriever
 from langchain_openai import OpenAIEmbeddings
 
 from app.config import settings
+from app.ingredients import tokenise
 
 logger = logging.getLogger(__name__)
 
 TABLE_NAME = "documents"
 QUERY_NAME = "match_documents"
+
+# Used when Supabase is unreachable or empty, so retrieval still works.
+LOCAL_RECIPES = Path(__file__).resolve().parents[2] / "data" / "recipes_tagged.json"
+
+_PAGE_SIZE = 1000
+# Metadata filters run in Python, so fetch enough candidates to filter from.
+_FILTERED_MATCH_COUNT = 200
 
 # Default constant for Reciprocal Rank Fusion (RRF)
 _RRF_K = 60
@@ -46,8 +57,9 @@ def _docs_match_filter(doc: Document, filters: dict | None) -> bool:
         meta_val = meta.get(key)
         if isinstance(condition, dict):
             # e.g. {"$eq": "vegetarian"}
-            expected = condition.get("$eq")
-            if expected is not None and meta_val != expected:
+            if "$eq" in condition and meta_val != condition["$eq"]:
+                return False
+            if "$in" in condition and meta_val not in condition["$in"]:
                 return False
         else:
             # Plain equality
@@ -69,16 +81,19 @@ class HybridRetriever(BaseRetriever):
 
     def _get_relevant_documents(self, query: str, **kwargs) -> list[Document]:
         """Retrieve and fuse results from BM25 and semantic retrievers."""
-        bm25_docs_raw = self.bm25_retriever.invoke(query)
-        if self.metadata_filter:
-            bm25_docs = [
-                d for d in bm25_docs_raw
-                if _docs_match_filter(d, self.metadata_filter)
-            ]
-        else:
-            bm25_docs = bm25_docs_raw
+        # BM25 ranks the whole corpus; filter before truncating so a narrow
+        # filter still returns its best matches.
+        bm25_docs = [
+            d for d in self.bm25_retriever.invoke(query)
+            if _docs_match_filter(d, self.metadata_filter)
+        ][: self.top_k]
 
-        semantic_docs = self.semantic_retriever.invoke(query)
+        semantic_docs: list[Document] = []
+        if self.semantic_retriever is not None:
+            try:
+                semantic_docs = self.semantic_retriever.invoke(query)
+            except Exception as exc:
+                logger.warning("Semantic search failed, using BM25 only: %s", exc)
 
         return self._reciprocal_rank_fusion(
             ranked_lists=[
@@ -117,6 +132,8 @@ class VectorStoreService:
 
         self._embeddings = OpenAIEmbeddings(
             model=settings.EMBEDDING_MODEL,
+            api_key=settings.OPENAI_API_KEY or "not-set",
+            max_retries=1,
         )
 
         # Fallback to avoid crashing locally if keys aren't set yet
@@ -124,46 +141,85 @@ class VectorStoreService:
             logger.warning("Supabase URL or Key missing! Vector operations will fail.")
             self.supabase: Client | None = None
             self._vectorstore = None
-            self._all_documents: list[Document] = []
         else:
-            self.supabase = create_client(self.supabase_url, self.supabase_key)
+            self.supabase = create_client(
+                self.supabase_url, 
+                self.supabase_key,
+                options=ClientOptions(postgrest_client_timeout=120)
+            )
             self._vectorstore = SupabaseVectorStore(
                 client=self.supabase,
                 embedding=self._embeddings,
                 table_name=TABLE_NAME,
                 query_name=QUERY_NAME,
             )
-            self._all_documents: list[Document] = self._load_all_documents()
 
+        self._source = "Supabase Cloud"
+        self._all_documents: list[Document] = self._load_all_documents()
         self._bm25_retriever: BM25Retriever | None = None
 
         logger.info(
-            "VectorStoreService initialised — loaded %d documents for BM25 index",
+            "VectorStoreService initialised — loaded %d documents from %s",
             len(self._all_documents),
+            self._source,
         )
 
     def _load_all_documents(self) -> list[Document]:
+        """Load the corpus from Supabase, or the local file if that fails."""
+        if self.supabase:
+            try:
+                docs = self._load_supabase_documents()
+                if docs:
+                    return docs
+                logger.warning("Supabase has no recipes; using the local file.")
+            except Exception as exc:
+                logger.error("Supabase unreachable; using the local file: %s", exc)
+
+        # Imported here because the ingestion module imports this one.
+        from app.services.ingestion import recipes_to_documents
+
+        self._source = "Local file (Supabase unavailable or empty)"
         try:
-            response = self.supabase.table(TABLE_NAME).select("content, metadata").execute()
-            docs = []
-            for row in response.data:
-                docs.append(Document(page_content=row["content"], metadata=row["metadata"] or {}))
-            return docs
-        except Exception as exc:
-            logger.warning("Failed to load documents for BM25: %s", exc)
+            return recipes_to_documents(
+                json.loads(LOCAL_RECIPES.read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError) as exc:
+            logger.error("Could not load %s: %s", LOCAL_RECIPES, exc)
             return []
+
+    def _load_supabase_documents(self) -> list[Document]:
+        # PostgREST caps each response, so read page by page.
+        docs: list[Document] = []
+        while True:
+            rows = (
+                self.supabase.table(TABLE_NAME)
+                .select("content, metadata")
+                .order("id")
+                .range(len(docs), len(docs) + _PAGE_SIZE - 1)
+                .execute()
+                .data
+            )
+            if not rows:
+                return docs
+            docs.extend(
+                Document(page_content=row["content"], metadata=row["metadata"] or {})
+                for row in rows
+            )
 
     def _rebuild_bm25(self) -> None:
         if self._all_documents:
-            self._bm25_retriever = BM25Retriever.from_documents(self._all_documents)
+            self._bm25_retriever = BM25Retriever.from_documents(
+                self._all_documents,
+                preprocess_func=tokenise,
+                k=len(self._all_documents),
+            )
         else:
             self._bm25_retriever = None
 
-    def _get_bm25_retriever(self, k: int = 5) -> BM25Retriever | None:
+    def _get_bm25_retriever(self) -> BM25Retriever | None:
+        """Return a BM25 retriever that ranks the whole corpus."""
         if self._bm25_retriever is None:
             self._rebuild_bm25()
-        if self._bm25_retriever is not None:
-            self._bm25_retriever.k = k
         return self._bm25_retriever
 
     def get_retriever(self, k: int = 5, filters: dict[str, Any] | None = None):
@@ -182,15 +238,15 @@ class VectorStoreService:
                     QUERY_NAME,
                     {
                         "query_embedding": query_embedding,
-                        "match_count": self.k,
-                        "filter": self.filters or {}
+                        "match_count": _FILTERED_MATCH_COUNT if self.filters else self.k,
+                        "filter": {},
                     }
                 ).execute()
                 
                 docs = []
                 for row in res.data:
                     docs.append(Document(page_content=row["content"], metadata=row["metadata"] or {}))
-                return docs
+                return [d for d in docs if _docs_match_filter(d, self.filters)][: self.k]
 
         return DirectSupabaseRetriever(
             supabase=self.supabase, 
@@ -208,13 +264,12 @@ class VectorStoreService:
         bm25_weight: float = 0.5,
     ) -> HybridRetriever | Any:
         
-        if not self._vectorstore:
-            raise ValueError("Vector store not initialized. Check Supabase keys.")
-
-        semantic = self.get_retriever(k=k, filters=filters)
-        bm25 = self._get_bm25_retriever(k=k)
+        semantic = self.get_retriever(k=k, filters=filters) if self.supabase else None
+        bm25 = self._get_bm25_retriever()
 
         if bm25 is None:
+            if semantic is None:
+                raise ValueError("No recipes available. Check Supabase keys.")
             return semantic
 
         hybrid = HybridRetriever(
@@ -228,11 +283,17 @@ class VectorStoreService:
         return hybrid
 
     def add_documents(self, documents: list[Document]) -> None:
-        if not documents or not self._vectorstore:
+        if not documents:
             return
+        if not self._vectorstore:
+            raise ValueError("Vector store not initialized. Check Supabase keys.")
 
-        self._vectorstore.add_documents(documents)
-        self._all_documents.extend(documents)
+        # Content-based ids make re-ingesting a file an update, not a duplicate.
+        unique = {d.page_content: d for d in documents}
+        ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, text)) for text in unique]
+        self._vectorstore.add_documents(list(unique.values()), ids=ids)
+        kept = [d for d in self._all_documents if d.page_content not in unique]
+        self._all_documents = kept + list(unique.values())
         self._bm25_retriever = None
 
     def get_collection_stats(self) -> dict[str, Any]:
@@ -241,7 +302,7 @@ class VectorStoreService:
             "collection_name": TABLE_NAME,
             "document_count": count,
             "bm25_document_count": count,
-            "persist_directory": "Supabase Cloud",
+            "persist_directory": self._source,
         }
 
 

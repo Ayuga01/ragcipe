@@ -29,7 +29,6 @@ import DietaryPreferences from './components/Preferences/DietaryPreferences';
 import Layout from './components/Layout/Layout';
 import Badge from './components/common/Badge';
 import Button from './components/common/Button';
-import LoadingSpinner from './components/common/LoadingSpinner';
 import { api } from './utils/api';
 import './App.css';
 
@@ -106,15 +105,17 @@ function RecipeCard({ recipe }) {
   // Save state
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const handleSave = async (e) => {
     e.stopPropagation();
     setIsSaving(true);
+    setSaveError('');
     try {
       await api.saveRecipe(getSessionId(), recipe);
       setSaveSuccess(true);
     } catch (err) {
-      console.error("Failed to save recipe", err);
+      setSaveError(`Could not save this recipe: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -143,11 +144,7 @@ function RecipeCard({ recipe }) {
 
   return (
     <article className="recipe-card">
-      <button
-        type="button"
-        className="recipe-card__header"
-        onClick={() => setIsOpen(!isOpen)}
-      >
+      <div className="recipe-card__header" onClick={() => setIsOpen(!isOpen)}>
         <div className="recipe-card__header-left">
           <span className="eyebrow">{recipe.cuisine || recipe.source}</span>
           <h3>{recipe.title}</h3>
@@ -166,12 +163,21 @@ function RecipeCard({ recipe }) {
           >
             <Heart size={18} fill={saveSuccess ? 'var(--color-herb-green)' : 'none'} />
           </button>
-          <ChevronDown
-            size={18}
-            className={`recipe-card__chevron ${isOpen ? 'recipe-card__chevron--open' : ''}`}
-          />
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            style={{ padding: '0.25rem' }}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? 'Hide recipe' : 'Show recipe'}
+          >
+            <ChevronDown
+              size={18}
+              className={`recipe-card__chevron ${isOpen ? 'recipe-card__chevron--open' : ''}`}
+            />
+          </button>
         </div>
-      </button>
+      </div>
+      {saveError && <div className="notice notice--error">{saveError}</div>}
 
       {isOpen && (
         <div className="recipe-card__body">
@@ -270,7 +276,7 @@ function RecipeCard({ recipe }) {
   );
 }
 
-function HomePage({ health, stats, ingredients, recipes, onGenerate, generating }) {
+function HomePage({ health, stats, ingredients, recipes, onGenerate, generating, error }) {
   return (
     <div className="page-stack">
       <section className="dashboard-hero">
@@ -328,6 +334,7 @@ function HomePage({ health, stats, ingredients, recipes, onGenerate, generating 
         </div>
         <div className="action-panel__body">
           <p>{ingredientNames(ingredients).join(', ') || 'No ingredients selected yet.'}</p>
+          {error && <div className="notice notice--error">{error}</div>}
           <Button
             icon={Sparkles}
             iconRight={ArrowRight}
@@ -423,11 +430,12 @@ function RecipesPage({
         </Button>
       </section>
 
+      {error && <div className="notice notice--error">{error}</div>}
+
       {!recipes.length && (
         <section className="empty-workflow">
           <IngredientList ingredients={ingredients} onChange={setIngredients} />
           <DietaryPreferences profile={profile} onChange={setProfile} />
-          {error && <div className="notice notice--error">{error}</div>}
           <Button
             icon={Sparkles}
             loading={generating}
@@ -452,6 +460,7 @@ function RecipesPage({
 
 function LibraryPage({ stats, refreshStats }) {
   const [file, setFile] = useState(null);
+  const [adminToken, setAdminToken] = useState('');
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -461,7 +470,7 @@ function LibraryPage({ stats, refreshStats }) {
     setUploading(true);
     setError('');
     try {
-      const response = await api.ingestRecipes(file);
+      const response = await api.ingestRecipes(file, adminToken);
       setResult(response);
       setFile(null);
       await refreshStats();
@@ -495,13 +504,21 @@ function LibraryPage({ stats, refreshStats }) {
             onChange={(event) => setFile(event.target.files?.[0] || null)}
           />
           {file && <p className="file-name">{file.name}</p>}
+          <input
+            className="input"
+            type="password"
+            placeholder="Admin token"
+            autoComplete="off"
+            value={adminToken}
+            onChange={(event) => setAdminToken(event.target.value)}
+          />
           {error && <div className="notice notice--error">{error}</div>}
           {result && (
             <div className="notice notice--success">
               Added {result.chunks_added} chunks from {result.filename}.
             </div>
           )}
-          <Button icon={Database} loading={uploading} disabled={!file} onClick={uploadFile}>
+          <Button icon={Database} loading={uploading} disabled={!file || !adminToken} onClick={uploadFile}>
             Ingest file
           </Button>
         </div>
@@ -509,7 +526,7 @@ function LibraryPage({ stats, refreshStats }) {
         <div className="stats-panel">
           <div className="panel-heading">
             <div>
-              <span className="eyebrow">Chroma</span>
+              <span className="eyebrow">Knowledge base</span>
               <h3>Collection stats</h3>
             </div>
             <BookOpen size={20} />
@@ -517,15 +534,15 @@ function LibraryPage({ stats, refreshStats }) {
           <dl className="stats-list">
             <div>
               <dt>Collection</dt>
-              <dd>{stats?.collection_name || 'recipe_collection'}</dd>
+              <dd>{stats?.collection_name || '—'}</dd>
             </div>
             <div>
               <dt>Documents</dt>
               <dd>{stats?.document_count ?? 0}</dd>
             </div>
             <div>
-              <dt>Persist dir</dt>
-              <dd>{stats?.persist_directory || './data/chroma_db'}</dd>
+              <dt>Source</dt>
+              <dd>{stats?.persist_directory || '—'}</dd>
             </div>
           </dl>
         </div>
@@ -567,8 +584,14 @@ export default function App() {
     try {
       const response = await api.detectIngredients(capturedImage);
       setIngredients((current) => mergeIngredients(current, response.ingredients || []));
+      if (!response.ingredients?.length) {
+        setError('No ingredients found in that photo. Try a clearer one or add them by hand.');
+        return false;
+      }
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setDetecting(false);
     }
@@ -609,6 +632,7 @@ export default function App() {
               recipes={recipes}
               onGenerate={handleGenerate}
               generating={generating}
+              error={error}
             />
           }
         />
