@@ -97,6 +97,7 @@ class Recipe(BaseModel):
     cook_time: str
     difficulty: str
     servings: int
+    note: str = ""  # why the servings differ from what was asked
     source: Literal["recipe book", "web"]
     source_url: str = ""
     cuisine: str = ""

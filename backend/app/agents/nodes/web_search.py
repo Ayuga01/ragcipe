@@ -29,7 +29,8 @@ Return a JSON array where each recipe has:
 - "title": recipe name
 - "ingredients": list of ingredient strings (with quantities)
 - "instructions": list of step-by-step strings
-- "cook_time": estimated cooking time
+- "cook_time": total time from start to finish, including marinating, chilling and
+  baking, such as "1 hour 20 minutes"
 - "difficulty": "easy", "medium", or "hard"
 - "servings": integer
 - "cuisine": cuisine type
