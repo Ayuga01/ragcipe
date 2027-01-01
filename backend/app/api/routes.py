@@ -4,16 +4,20 @@ FastAPI route definitions for the Recipe Generator API.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
+import json
 import logging
 import re
 import shutil
 import tempfile
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 
 from app.agents.graph import run_recipe_graph
 from app.agents.nodes.image_analysis import image_analysis_node
@@ -216,9 +220,17 @@ def detect_ingredients(request: DetectIngredientsRequest, http_request: Request)
 # --------------------------------------------------------------------------
 
 
+_PROGRESS_TYPE = "application/x-ndjson"
+
+
 @router.post("/generate-recipes", response_model=GenerateRecipesResponse)
 async def generate_recipes(request: GenerateRecipesRequest, http_request: Request):
-    """Run the full recipe generation pipeline."""
+    """Run the full recipe generation pipeline.
+
+    With ``Accept: application/x-ndjson`` the answer is one JSON object per
+    line: ``{"step": ...}`` as each step starts, then ``{"result": ...}`` or
+    ``{"error": ...}``.
+    """
     if not request.ingredients and not request.image_data:
         raise HTTPException(
             status_code=400,
@@ -226,11 +238,55 @@ async def generate_recipes(request: GenerateRecipesRequest, http_request: Reques
         )
     limiter.charge("search", http_request)
 
+    if _PROGRESS_TYPE in http_request.headers.get("accept", ""):
+        return StreamingResponse(
+            _search_with_progress(request),
+            media_type=_PROGRESS_TYPE,
+            # Keep proxies from holding the lines back.
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+    return await _search(request)
+
+
+async def _search_with_progress(request: GenerateRecipesRequest) -> AsyncIterator[str]:
+    """Yield the steps of a search as they start, then its result or error."""
+    messages: asyncio.Queue[dict] = asyncio.Queue()
+
+    async def work() -> None:
+        try:
+            response = await _search(
+                request, lambda step: messages.put_nowait({"step": step})
+            )
+            messages.put_nowait({"result": response.model_dump(mode="json")})
+        except HTTPException as exc:
+            messages.put_nowait({"error": exc.detail})
+        except Exception as exc:
+            logger.error("Search failed: %s", exc, exc_info=True)
+            messages.put_nowait({"error": "Something went wrong. Try again."})
+
+    task = asyncio.create_task(work())
+    try:
+        while True:
+            message = await messages.get()
+            yield json.dumps(message) + "\n"
+            if "step" not in message:
+                return
+    finally:
+        # If the visitor has left, don't pay for the remaining steps.
+        task.cancel()
+
+
+async def _search(
+    request: GenerateRecipesRequest,
+    on_step: Callable[[str], None] | None = None,
+) -> GenerateRecipesResponse:
+    """Run the graph and turn its state into the API's answer."""
     try:
         result = await run_recipe_graph(
             ingredients=request.ingredients,
             dietary_profile=request.dietary_profile,
             image_data=request.image_data,
+            on_step=on_step,
         )
     except Exception as exc:
         logger.error("Recipe graph failed: %s", exc, exc_info=True)

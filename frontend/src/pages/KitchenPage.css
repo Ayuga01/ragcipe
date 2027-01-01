@@ -86,17 +86,6 @@
   scale: 0.96;
 }
 
-.order[data-finding] .order__button {
-  opacity: 0.75;
-}
-
-/* On a phone the burning pan and the message say enough. */
-@media (max-width: 45.99rem) {
-  .order[data-finding] .order__button {
-    display: none;
-  }
-}
-
 /* Camera */
 .camera {
   width: min(44rem, calc(100vw - 1.5rem));
