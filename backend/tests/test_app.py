@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
 import import_recipes
-from app import limits
+from app import cache, limits
 from app.agents import graph, llm
 from app.amounts import batch, scale_line
 from app.cooking_time import fits_time
@@ -21,7 +21,7 @@ from app.agents.nodes import (
     recipe_chat,
     recipe_generator,
     recipe_retrieval,
-    substitute_agent,
+    swap_finder,
     web_search,
 )
 from app.agents.nodes.recipe_retrieval import _build_metadata_filter
@@ -30,7 +30,7 @@ from app.config import settings
 from app.dietary import step_violations, violations
 from app.limits import MAX_BODY_BYTES, limiter
 from app.main import app
-from app.models.schemas import DietaryProfile, RecipeChatRequest
+from app.models.schemas import DietaryProfile, FindSwapsRequest, RecipeChatRequest
 from app.services.ingestion import recipes_to_documents
 from app.services.vectorstore import HybridRetriever, VectorStoreService
 
@@ -87,6 +87,8 @@ class DietaryTests(unittest.TestCase):
             ("imitation crab", {"allergies": ["fish"]}, True),
             # Egg substitute is usually made from egg whites; egg replacer is not.
             ("1/4 cup egg substitute", {"allergies": ["eggs"]}, True),
+            ("200 g firm chickpea tofu", {"allergies": ["soy"]}, False),
+            ("200 g firm tofu", {"allergies": ["soy"]}, True),
             ("1 tbsp egg replacer", {"allergies": ["eggs"]}, False),
             ("1 flax egg", {"allergies": ["eggs"]}, False),
             ("2 eggs or egg replacer", {"allergies": ["eggs"]}, True),
@@ -128,18 +130,23 @@ class DietaryTests(unittest.TestCase):
 
     def test_unsafe_and_pointless_swaps_are_dropped(self):
         reply = json.dumps([
-            {"original": "milk", "substitute": "water with a touch of butter"},
-            {"original": "milk", "substitute": "oat milk"},
-            {"original": "1 tsp salt", "substitute": "Salt"},
-            {"original": "basil", "substitute": ""},
+            {"line": 1, "substitute": "water with a touch of butter"},
+            {"line": "1", "substitute": "oat milk", "reason": "Just as creamy."},
+            {"line": 2, "substitute": "Salt"},
+            {"line": 3, "substitute": ""},
+            {"line": 9, "substitute": "basil"},
         ])
-        with patch.object(substitute_agent, "ask", return_value=reply) as ask:
-            result = substitute_agent.substitute_agent_node({
-                "missing_ingredients": ["milk", "1 tsp salt"],
-                "user_ingredients": ["egg"],
-                "dietary_profile": {"intolerances": ["lactose"]},
-            })
-        self.assertEqual([s["substitute"] for s in result["substitutions"]], ["oat milk"])
+        request = FindSwapsRequest(
+            recipe={**routes._to_recipe(RECIPE).model_dump(),
+                    "missing_ingredients": ["1 cup milk", "1 tsp salt", "basil"]},
+            ingredients=["egg"],
+            dietary_profile={"intolerances": ["lactose"]},
+        )
+        with patch.object(swap_finder, "ask", return_value=reply) as ask:
+            found = swap_finder.find_swaps(request)
+        self.assertEqual(
+            found, [{"original": "1 cup milk", "substitute": "oat milk", "reason": "Just as creamy."}]
+        )
         self.assertIn("lactose", ask.call_args[0][0][1].content)
 
     def test_chat_knows_the_profile_and_checks_the_answer(self):
@@ -169,12 +176,13 @@ class DietaryTests(unittest.TestCase):
             self.assertIn("it suggests butter", chat(broken, dairy)[0])
 
     def test_generator_drops_conflicting_recipes(self):
-        reply = json.dumps([RECIPE, {**RECIPE, "title": "Satay", "ingredients": ["peanuts"]}])
+        documents = recipes_to_documents([RECIPE, {**RECIPE, "title": "Satay", "ingredients": ["peanuts"]}])
+        reply = json.dumps([{"recipe": 1}, {"recipe": 2}])
         with patch.object(recipe_generator, "ask", return_value=reply):
             result = recipe_generator.recipe_generator_node({
                 "user_ingredients": ["lentil"],
                 "dietary_profile": {"cuisines": ["middle_eastern"], "allergies": ["peanuts"]},
-                "retrieved_recipes": [{"content": "x"}],
+                "retrieved_recipes": [{"content": d.page_content} for d in documents],
             })
         self.assertEqual([r["title"] for r in result["final_recipes"]], ["Dal"])
 
@@ -238,28 +246,24 @@ class RetrievalTests(unittest.TestCase):
 
 
 class SourceLinkTests(unittest.TestCase):
-    def test_links_come_from_the_book_not_the_model(self):
-        retrieved = [{"metadata": {"source_url": "https://book/1"}}, {"metadata": {}}]
-        recipes = [
-            {"book_recipe": 1, "source_url": "https://made-up"},
-            {"book_recipe": 2}, {"book_recipe": None, "source_url": "https://made-up"}, {},
-        ]
-        recipe_generator._restore_facts(recipes, retrieved, [], {})
-        self.assertEqual([r["source_url"] for r in recipes], ["https://book/1", "", "", ""])
-
-    def test_web_links_follow_the_recipe_number(self):
-        web = [
-            {"source_url": "https://a.com/1", "servings": 2, "cook_time": "20 minutes"},
-            {"source_url": "https://b.com/2", "servings": 2, "cook_time": "30 minutes"},
-        ]
-        recipes = [
-            {"web_recipe": 2, "source": "recipe book", "source_url": "https://made-up", "cook_time": "5 minutes"},
-            {"web_recipe": 9, "source": "web", "source_url": "https://made-up"},
-        ]
-        recipe_generator._restore_facts(recipes, [], web, {})
-        self.assertEqual([r["source_url"] for r in recipes], ["https://b.com/2", ""])
-        self.assertEqual((recipes[0]["source"], recipes[0]["cook_time"]), ("web", "30 minutes"))
-        self.assertNotIn("a.com", recipe_generator._scale_web_recipe(web[0], 2))
+    def test_facts_come_from_the_source_not_the_model(self):
+        document = recipes_to_documents([{**RECIPE, "source_url": "https://book/1"}])[0]
+        web = {**RECIPE, "title": "Web dal", "source_url": "https://a.com/1", "cook_time": "20 minutes"}
+        state = {
+            "user_ingredients": ["lentil"],
+            "retrieved_recipes": [{"content": document.page_content, "metadata": document.metadata}],
+            "web_recipes": [web],
+        }
+        made_up = {"source_url": "https://made-up", "cook_time": "1 minute", "source": "web"}
+        reply = json.dumps([{"recipe": n, **made_up} for n in (2, 1, 1, 7, None)])
+        with patch.object(recipe_generator, "ask", return_value=reply) as ask:
+            recipes = recipe_generator.recipe_generator_node(state)["final_recipes"]
+        self.assertEqual(
+            [(r["title"], r["source"], r["source_url"], r["cook_time"]) for r in recipes],
+            [("Web dal", "web", "https://a.com/1", "20 minutes"),
+             (RECIPE["title"], "recipe book", "https://book/1", "30 minutes")],
+        )
+        self.assertNotIn("a.com", ask.call_args[0][0][1].content)
 
     def test_web_link_needs_the_recipe_to_be_on_the_page(self):
         pages = [
@@ -340,30 +344,70 @@ class TimeAndServingsTests(unittest.TestCase):
         self.assertEqual(batch(20, 2, stew), (0.1, 2))
         self.assertEqual(batch(6, 2, cookies), (2 / 6, 2))
         self.assertEqual(batch(4, 8, cookies), (2, 8))
-        recipe = {**RECIPE, "servings": 20, "ingredients": cookies}
-        document = recipes_to_documents([recipe])[0]
-        retrieved = [{"content": document.page_content, "metadata": {}}]
-        recipes = [{"book_recipe": 1}, {"servings": 5}, {"servings": 9}]
-        recipe_generator._restore_facts(recipes, retrieved, [recipe], {"serving_size": 2})
-        self.assertEqual([r["servings"] for r in recipes], [5, 5, 2])
-        self.assertEqual([bool(r["note"]) for r in recipes], [True, True, False])
+        recipe = recipe_generator._from_web({**RECIPE, "servings": 20, "ingredients": cookies}, 2)
+        self.assertEqual((recipe["servings"], bool(recipe["note"])), (5, True))
+        recipe = recipe_generator._from_web({**RECIPE, "servings": "4 people"}, 2)
+        self.assertEqual((recipe["servings"], recipe["note"]), (2, ""))
 
-    def test_generator_gets_scaled_amounts_and_keeps_the_real_time(self):
-        document = recipes_to_documents([{**RECIPE, "servings": 4}])[0]
-        retrieved = [{"content": document.page_content, "metadata": document.metadata}]
-        reply = json.dumps([{**RECIPE, "book_recipe": 1, "cook_time": "5 minutes", "servings": 9}])
-        profile = {"serving_size": 2, "cooking_time": "under_30_min"}
+    def generate(self, changes, profile, **recipe):
+        document = recipes_to_documents([{**RECIPE, "servings": 4, **recipe}])[0]
+        state = {
+            "user_ingredients": ["lentil"], "dietary_profile": profile,
+            "retrieved_recipes": [{"content": document.page_content, "metadata": document.metadata}],
+        }
+        reply = json.dumps([{"recipe": 1, **changes}])
         with patch.object(recipe_generator, "ask", return_value=reply) as ask:
-            state = {"user_ingredients": ["lentil"], "dietary_profile": profile}
-            result = recipe_generator.recipe_generator_node({**state, "retrieved_recipes": retrieved})
-            self.assertIn("- ½ cup lentils", ask.call_args[0][0][1].content)
-            self.assertIn("multiply those by 0.5", ask.call_args[0][0][1].content)
-            [recipe] = result["final_recipes"]
-            self.assertEqual((recipe["cook_time"], recipe["servings"]), ("30 minutes", 2))
-            # The model can't get a slow recipe past the limit by changing its time.
-            profile["cooking_time"] = "under_15_min"
-            result = recipe_generator.recipe_generator_node({**state, "retrieved_recipes": retrieved})
-            self.assertEqual(result["final_recipes"], [])
+            self.ask = ask
+            return recipe_generator.recipe_generator_node(state)["final_recipes"]
+
+    def test_model_gets_scaled_amounts_and_can_not_change_the_time(self):
+        changes = {"cook_time": "5 minutes", "servings": 9}
+        [recipe] = self.generate(changes, {"serving_size": 2, "cooking_time": "under_30_min"})
+        self.assertEqual((recipe["cook_time"], recipe["servings"]), ("30 minutes", 2))
+        self.assertIn("1. ½ cup lentils", self.ask.call_args[0][0][1].content)
+        self.assertIn("in the steps by 0.5", self.ask.call_args[0][0][1].content)
+        # A recipe that is too slow isn't even sent to the model.
+        self.assertEqual(self.generate(changes, {"cooking_time": "under_15_min"}), [])
+        self.ask.assert_not_called()
+
+    def test_model_knows_every_choice_the_cook_made(self):
+        chosen = {
+            "diet_type": "vegetarian", "spice_level": "extra_spicy", "allergies": ["soy"],
+            "intolerances": ["lactose"], "religious_restrictions": ["jain"],
+            "disliked_ingredients": ["okra"], "protein_preference": "high_protein",
+            "calorie_preference": "low_calorie", "carb_preference": "keto",
+            "sweetness": "savory_only", "skill_level": "beginner", "additional_notes": "No oven.",
+        }
+        self.generate({}, chosen)
+        prompt = self.ask.call_args[0][0][1].content
+        for word in (
+            "vegetarian", "extra spicy", "soy", "lactose", "jain", "okra", "high in protein",
+            "low in calories", "keto", "savoury", "beginner", "No oven.",
+        ):
+            self.assertIn(word, prompt)
+        self.generate({}, DietaryProfile().model_dump())
+        self.assertNotIn("They", self.ask.call_args[0][0][1].content)
+
+    def test_only_the_changed_lines_change(self):
+        lines = {"ingredients": ["1 cup lentils", "2 tbsp butter", "1 leek"], "instructions": ["Boil.", "Add butter.", "Rest."]}
+        changes = {
+            "missing": [2, "4"], "dietary_tags": ["vegan"],
+            "ingredients": {"2": "2 tbsp olive oil", "3": None, "9": "1 lemon", "x": "?", "0": "?"},
+            "steps": {"2": "Add olive oil."},
+        }
+        [recipe] = self.generate(changes, {"serving_size": 4, "allergies": ["dairy"]}, **lines)
+        self.assertEqual(recipe["ingredients"], ["1 cup lentils", "2 tbsp olive oil", "1 lemon"])
+        self.assertEqual(recipe["instructions"], ["Boil.", "Add olive oil.", "Rest."])
+        self.assertEqual(recipe["missing_ingredients"], ["2 tbsp olive oil", "1 lemon"])
+        self.assertEqual((recipe["title"], recipe["dietary_tags"]), (RECIPE["title"], ["vegan"]))
+        # The rules point out the lines, as the model can overlook them.
+        self.assertIn("needs: ingredient 2, step 2.", self.ask.call_args[0][0][1].content)
+        # A step that was forgotten still names the butter, so the recipe is not safe to show.
+        del changes["steps"]
+        self.assertEqual(self.generate(changes, {"allergies": ["dairy"]}, **lines), [])
+        # Without a list of what is missing, the ingredients are compared instead.
+        [recipe] = self.generate({}, {"serving_size": 4}, **lines)
+        self.assertEqual(recipe["missing_ingredients"], ["2 tbsp butter", "1 leek"])
 
     def test_slow_recipes_are_not_retrieved_and_few_results_search_the_web(self):
         docs = recipes_to_documents([
@@ -446,6 +490,8 @@ class ApiTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)  # no lifespan, so nothing is loaded
         limiter.reset()
+        for answers in (cache.searches, cache.swaps, cache.methods):
+            answers.clear()
 
     def generate(self, state):
         async def run(**_):
@@ -454,8 +500,8 @@ class ApiTests(unittest.TestCase):
         with patch.object(routes, "run_recipe_graph", run):
             return self.client.post("/api/generate-recipes", json={"ingredients": ["onion"]})
 
-    def test_substitution_failure_keeps_recipes(self):
-        response = self.generate({"final_recipes": [dict(RECIPE)], "error": "Substitution failed"})
+    def test_side_failure_keeps_recipes(self):
+        response = self.generate({"final_recipes": [dict(RECIPE)], "error": "Web search failed"})
         self.assertEqual(response.status_code, 200)
         recipe = response.json()["recipes"][0]
         self.assertEqual((recipe["source"], recipe["servings"]), ("recipe book", 4))
@@ -512,6 +558,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(result["final_recipes"], [RECIPE])
 
     def search(self, ip="1.1.1.1", **headers):
+        cache.searches.clear()  # or the same search would be free
+
         async def run(**_):
             return {"final_recipes": [dict(RECIPE)]}
 
@@ -559,6 +607,58 @@ class ApiTests(unittest.TestCase):
                 saved = self.client.get("/api/recipes/saved?session_id=s")
             self.assertEqual(saved.status_code, 200)
 
+    def test_same_search_is_only_paid_for_once(self):
+        runs = []
+
+        async def run(**kwargs):
+            runs.append(kwargs)
+            return {"final_recipes": [dict(RECIPE)], "error": self.error}
+
+        def search(ingredients, **profile):
+            return self.client.post(
+                "/api/generate-recipes", json={"ingredients": ingredients, "dietary_profile": profile}
+            )
+
+        with patch.object(routes, "run_recipe_graph", run), patch.object(
+            settings, "LIMIT_SEARCHES_PER_HOUR", 3
+        ):
+            self.error = "Web search failed"
+            search(["egg", "rice"])  # a partly failed search isn't kept
+            self.error = None
+            first = search(["egg", "rice"], allergies=["nuts", "soy"]).json()
+            self.assertEqual(search(["Rice ", "egg"], allergies=["soy", "nuts"]).json(), first)
+            self.assertEqual(len(runs), 2)
+            self.assertEqual(search(["egg", "rice"], allergies=["nuts"]).status_code, 200)
+            self.assertEqual(search(["egg"]).status_code, 429)
+            # Still free once the visitor has reached their limit.
+            self.assertEqual(search(["egg", "rice"], allergies=["nuts"]).status_code, 200)
+        self.assertEqual(len(runs), 3)
+
+    def test_memory_forgets_old_and_oldest_answers(self):
+        with patch.object(cache, "time") as clock:
+            clock.monotonic.return_value = 0
+            memory = cache.Cache(size=2, seconds=10)
+            for key in "abc":
+                memory.put(key, key)
+            self.assertEqual([memory.get(k) for k in "abc"], [None, "b", "c"])
+            clock.monotonic.return_value = 11
+            self.assertIsNone(memory.get("c"))
+
+    def test_swaps_are_found_once_per_recipe(self):
+        recipe = {**routes._to_recipe(RECIPE).model_dump(), "missing_ingredients": ["1 cup milk"]}
+        swap = {"original": "1 cup milk", "substitute": "oat milk", "reason": ""}
+
+        def find(**change):
+            return self.client.post("/api/find-swaps", json={"recipe": {**recipe, **change}})
+
+        with patch.object(routes, "find_swaps", side_effect=[RuntimeError("busy"), [swap]]) as ask:
+            self.assertEqual(find().status_code, 502)
+            self.assertEqual([find().json()["substitutions"] for _ in range(2)], [[swap], [swap]])
+            self.assertEqual(find(missing_ingredients=[]).json()["substitutions"], [])
+            self.assertEqual(ask.call_count, 2)
+            with patch.object(settings, "LIMIT_SWAPS_PER_HOUR", 2):
+                self.assertEqual(find(title="Another").status_code, 429)
+
     def test_photo_and_chat_are_limited(self):
         recipe = routes._to_recipe(RECIPE).model_dump()
         with patch.object(settings, "LIMIT_PHOTOS_PER_HOUR", 1), patch.object(
@@ -591,18 +691,22 @@ class ApiTests(unittest.TestCase):
             return self.client.post("/api/adapt-method", json=body)
 
     def test_method_follows_a_swap(self):
-        good = {"amounts": ["1 shallot"], "instructions": ["Heat the oil.", "Fry the shallot."]}
-        response = self.adapt(good)
-        self.assertEqual((response.status_code, response.json()), (200, good))
+        response = self.adapt({"amounts": ["1 shallot"], "steps": {"2": "Fry the shallot."}})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "amounts": ["1 shallot"], "instructions": ["Heat the oil.", "Fry the shallot."],
+        })
 
     def test_unusable_or_unsafe_method_is_refused(self):
-        steps, dairy = ["Heat the oil.", "Fry the shallot."], {"allergies": ["dairy"]}
+        steps, dairy = {"2": "Fry the shallot."}, {"allergies": ["dairy"]}
         for reply in (
             ["not an object"],
-            {"amounts": ["1 shallot"], "instructions": steps[:1]},
-            {"amounts": [], "instructions": steps},
-            {"amounts": ["1 shallot"], "instructions": ["Heat the oil.", "Fry in butter."]},
-            {"amounts": ["1 shallot in butter"], "instructions": steps},
+            {"amounts": ["1 shallot"]},
+            {"amounts": ["1 shallot"], "steps": {"2": None}},
+            {"amounts": ["1 shallot"], "steps": {**steps, "3": "Serve."}},
+            {"amounts": [], "steps": steps},
+            {"amounts": ["1 shallot"], "steps": {"2": "Fry in butter."}},
+            {"amounts": ["1 shallot in butter"], "steps": steps},
         ):
             with self.subTest(reply=reply):
                 self.assertEqual(self.adapt(reply, dairy).status_code, 502)

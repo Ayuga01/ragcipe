@@ -38,16 +38,18 @@ class Settings(BaseSettings):
     SUPABASE_KEY: str = ""
 
     # --- Limits (see app/limits.py) ---
-    # For one visitor. A search costs about 3 US cents.
+    # For one visitor. A search costs about 1 US cent.
     LIMIT_SEARCHES_PER_HOUR: int = 10
-    LIMIT_SEARCHES_PER_DAY: int = 30
+    LIMIT_SEARCHES_PER_DAY: int = 15
     LIMIT_PHOTOS_PER_HOUR: int = 20
     LIMIT_CHATS_PER_HOUR: int = 30
+    LIMIT_SWAPS_PER_HOUR: int = 40  # recipes opened
     LIMIT_METHODS_PER_HOUR: int = 40  # steps rewritten for a swap
     # For everyone together.
-    SITE_SEARCHES_PER_DAY: int = 100
+    SITE_SEARCHES_PER_DAY: int = 30
     SITE_PHOTOS_PER_DAY: int = 300
     SITE_CHATS_PER_DAY: int = 300
+    SITE_SWAPS_PER_DAY: int = 150
     SITE_METHODS_PER_DAY: int = 300
 
     # --- Admin ---

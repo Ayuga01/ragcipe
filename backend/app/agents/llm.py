@@ -13,13 +13,20 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
-def ask(messages: list[BaseMessage], *, fast: bool = False, as_json: bool = False) -> str:
+def ask(
+    messages: list[BaseMessage],
+    *,
+    fast: bool = False,
+    as_json: bool = False,
+    thinking: str = "low",
+) -> str:
     """Return the model's text reply.
 
     Args:
         messages: The conversation.
         fast: Use the cheaper model, for reading photos and sorting data.
         as_json: Make the model reply with valid JSON.
+        thinking: "minimal", "low", "medium" or "high". Thinking is billed like the reply.
     """
     if not settings.GOOGLE_API_KEY:
         raise RuntimeError("Set GOOGLE_API_KEY.")
@@ -30,7 +37,7 @@ def ask(messages: list[BaseMessage], *, fast: bool = False, as_json: bool = Fals
             model = ChatGoogleGenerativeAI(
                 model=name,
                 google_api_key=settings.GOOGLE_API_KEY,
-                thinking_level="low",
+                thinking_level=thinking,
                 response_mime_type="application/json" if as_json else None,
                 timeout=60,
                 max_retries=1,

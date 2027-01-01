@@ -4,6 +4,7 @@ import Method from './Method';
 import Plate from './Plate';
 import RecipeChat from './RecipeChat';
 import { useSwappedMethod } from '../hooks/useSwappedMethod';
+import { useSwaps } from '../hooks/useSwaps';
 import { foodLook, recipeTint } from '../utils/foods';
 import { recipeFacts, recipeOrigin, recipeSite, recipeTitle, shoppingLines, withSwaps } from '../utils/recipe';
 import './RecipeDetail.css';
@@ -73,8 +74,10 @@ function SwapNote({ swaps, method }) {
  */
 export default function RecipeDetail({
   id, recipe, basePath, backLabel, renderAction, checks = {}, setCheck, showMissing = false, profile, chat, setChat,
+  ingredients, onSwapsFound,
 }) {
   const site = recipeSite(recipe);
+  const finding = useSwaps(recipe, ingredients, profile, onSwapsFound);
   const shopping = shoppingLines(recipe);
   const order = showMissing ? [...shopping].sort((a, b) => b.need - a.need) : shopping;
   const valueOf = (line) => checks[line.text] ?? (showMissing && !line.need);
@@ -127,6 +130,18 @@ export default function RecipeDetail({
           <h2>Ingredients</h2>
           {showMissing ? <p role="status">{left ? `${left} to get` : 'You have everything'}</p> : null}
         </div>
+        {finding.waiting ? (
+          <p className="method__note" data-waiting role="status">
+            <Repeat2 size={20} strokeWidth={2.5} aria-hidden="true" />
+            <span>Finding swaps for what you don’t have…</span>
+          </p>
+        ) : null}
+        {finding.error ? (
+          <div className="method__note" data-failed role="alert">
+            <p>{finding.error}</p>
+            <button type="button" className="button" onClick={finding.retry}>Try again</button>
+          </div>
+        ) : null}
         <ul>
           {order.map((line, index) => (
             <Ingredient
