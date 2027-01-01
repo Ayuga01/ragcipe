@@ -18,14 +18,16 @@ function fewBecauseOfTime(recipes, profile) {
 // Cards are dealt once per search, not each time the page is opened.
 let lastDealt = null;
 
-function SaveButton({ state, onSave }) {
-  const label = { saving: 'Saving…', saved: 'Saved' }[state?.status] || 'Save recipe';
+function SaveButton({ state, swapped, waiting, onSave }) {
+  const label = waiting
+    ? 'Updating steps…'
+    : { saving: 'Saving…', saved: 'Saved' }[state?.status] || (swapped ? 'Save with your swaps' : 'Save recipe');
   return (
     <>
       <button
         type="button"
         className="button button--solid"
-        disabled={state?.status === 'saving' || state?.status === 'saved'}
+        disabled={waiting || state?.status === 'saving' || state?.status === 'saved'}
         onClick={onSave}
       >
         {label}
@@ -44,8 +46,8 @@ export default function RecipesPage({ recipes, ingredients, profile, checks, set
     if (state?.search) lastDealt = state.search;
   }, [state]);
 
-  const save = async ({ id, recipe }) => {
-    const update = (next) => setSaves((all) => ({ ...all, [id]: next }));
+  const save = async (key, recipe) => {
+    const update = (next) => setSaves((all) => ({ ...all, [key]: next }));
     update({ status: 'saving' });
     try {
       await api.saveRecipe(getSessionId(), recipe);
@@ -79,7 +81,18 @@ export default function RecipesPage({ recipes, ingredients, profile, checks, set
       checks={checks}
       setChecks={setChecks}
       deal={deal}
-      renderAction={(item) => <SaveButton state={saves[item.id]} onSave={() => save(item)} />}
+      renderAction={({ id, recipe, swaps, waiting }) => {
+        // Each set of swaps is a version of its own, so it can be saved too.
+        const key = JSON.stringify([id, swaps]);
+        return (
+          <SaveButton
+            state={saves[key]}
+            swapped={swaps.length > 0}
+            waiting={waiting}
+            onSave={() => save(key, recipe)}
+          />
+        );
+      }}
       head={(
         <div className="page__head">
           <h1>{recipes.length === 1 ? '1 recipe' : `${recipes.length} recipes`} to cook</h1>

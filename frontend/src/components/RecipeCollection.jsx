@@ -5,7 +5,8 @@ import RecipeGrid from './RecipeGrid';
 
 /**
  * Recipe cards, or the one recipe in the address. `items` is [{ id, recipe }],
- * `head` goes above the cards, and `renderAction` draws one recipe's button.
+ * `head` goes above the cards, and `renderAction` draws one recipe's
+ * button from { id, recipe, swaps, waiting }, where the recipe has the swaps in use.
  */
 export default function RecipeCollection({
   items, basePath, backLabel, head, renderAction, showMissing = false, profile, checks, setChecks, deal,
@@ -32,7 +33,7 @@ export default function RecipeCollection({
       backLabel={backLabel}
       showMissing={showMissing}
       profile={profile}
-      action={renderAction(open)}
+      renderAction={(cooking) => renderAction({ id, ...cooking })}
       checks={checks[id]}
       setCheck={(text, value) => setChecks((all) => ({ ...all, [id]: { ...all[id], [text]: value } }))}
       chat={chats[id] || []}
