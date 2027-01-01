@@ -156,3 +156,7 @@ The recipes come from the [Wikibooks Cookbook](https://en.wikibooks.org/wiki/Coo
 - Vector embeddings are stored in your Supabase project.
 - `backend/.venv/`, `frontend/node_modules/`, `.env`, and OS/editor files are ignored by Git.
 - Keep `backend/pyproject.toml` and `backend/uv.lock` as the Python dependency source of truth.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The recipes in `backend/data/recipes_tagged.json` are not: they stay under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as described in [Recipe Data](#recipe-data).
