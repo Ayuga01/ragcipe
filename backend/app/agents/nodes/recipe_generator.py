@@ -1,6 +1,6 @@
 """Recipe generator node.
 
-Uses the configured OpenAI chat model to synthesise and polish a final set of
+Uses the configured Gemini model to synthesise and polish a final set of
 recipes from retrieved + web results, respecting the user's ingredients and
 dietary profile.
 
@@ -16,7 +16,13 @@ import logging
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.llm import ask, parse_json_list
-from app.dietary import cuisine_key, target_cuisines, violations
+from app.dietary import (
+    cuisine_key,
+    describe_needs,
+    step_violations,
+    target_cuisines,
+    violations,
+)
 from app.ingredients import is_available
 from app.models.state import RecipeGraphState
 
@@ -48,9 +54,8 @@ Your job is to format and polish ONLY the recipes provided to you in the context
 that match the user's selected cuisines.
 DO NOT invent or generate any recipes that are not present in the provided context.
 For the provided recipes, you must:
-- Adapt them to primarily use the user's available ingredients where possible
-- Ensure they respect ALL dietary restrictions (allergies, intolerances, diet type)
-- Tune them to match the user's preferences (spice level, cooking time)
+- Follow the FINAL CHECK at the end of the message exactly
+- Adjust the spice level to the user's preference
 - Output them clearly structured and easy to follow
 
 For each recipe, output a JSON object with:
@@ -105,8 +110,10 @@ def _filter_by_diet(recipes: list[dict], profile: dict) -> list[dict]:
     """Drop recipes whose ingredients conflict with the dietary profile."""
     kept: list[dict] = []
     for recipe in recipes:
-        problems = violations(
-            [str(i) for i in recipe.get("ingredients") or []], profile
+        ingredients = [str(i) for i in recipe.get("ingredients") or []]
+        steps = [str(s) for s in recipe.get("instructions") or []]
+        problems = violations(ingredients, profile) or step_violations(
+            steps, ingredients, profile
         )
         if problems:
             logger.warning(
@@ -125,6 +132,25 @@ def _add_source_links(recipes: list[dict], retrieved: list[dict]) -> None:
     }
     for recipe in recipes:
         recipe["source_url"] = links.get(str(recipe.pop("book_recipe", None)), "")
+
+
+def _final_check(profile: dict) -> str:
+    """Spell out what every recipe must satisfy; vague rules get missed."""
+    servings = profile.get("serving_size") or 2
+    lines = [
+        "FINAL CHECK, for every recipe:",
+        f"- Scale the ingredient amounts to exactly {servings} servings and set servings to {servings}.",
+        "- Keep cook_time as stated.",
+    ]
+    if needs := describe_needs(profile):
+        lines += [
+            f"- {needs} Replace every conflicting ingredient with a safe one, in the "
+            "ingredients, the steps and the title. If the dish cannot work without it, "
+            "leave the recipe out.",
+            "- Name the exact food to use, such as \"oat milk\" or \"applesauce\". Don't "
+            "mention what it replaces.",
+        ]
+    return "\n".join(lines)
 
 
 def recipe_generator_node(state: RecipeGraphState) -> dict:
@@ -159,6 +185,8 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
         for i, r in enumerate(web, 1):
             context_parts.append(f"[Web Recipe {i}]\n{json.dumps(r, indent=2)}")
 
+    context_parts.append(_final_check(profile))
+
     if not retrieved and not web:
         logger.info("No recipes found in DB or Web. Aborting generation as per user preference.")
         return {
@@ -173,7 +201,7 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
                 SystemMessage(content=_SYSTEM_PROMPT),
                 HumanMessage(content="\n\n".join(context_parts)),
             ],
-            temperature=0.7,
+            as_json=True,
         )
 
         final_recipes = parse_json_list(reply)

@@ -46,7 +46,7 @@ function Ingredient({ line, value, onChange }) {
  * its swap; lines without an entry start ticked only if the cook has them.
  */
 export default function RecipeDetail({
-  id, recipe, basePath, backLabel, action, checks = {}, setCheck, showMissing = false, chat, setChat,
+  id, recipe, basePath, backLabel, action, checks = {}, setCheck, showMissing = false, profile, chat, setChat,
 }) {
   const shopping = shoppingLines(recipe);
   const order = showMissing ? [...shopping].sort((a, b) => b.need - a.need) : shopping;
@@ -97,7 +97,7 @@ export default function RecipeDetail({
       </section>
 
       <Method steps={recipe.instructions} foods={recipe.ingredients.filter((text) => !foodLook(text).unknown)} />
-      <RecipeChat recipe={recipe} messages={chat} setMessages={setChat} />
+      <RecipeChat recipe={recipe} profile={profile} messages={chat} setMessages={setChat} />
     </article>
   );
 }

@@ -1,5 +1,5 @@
 """
-Image analysis node — uses Google Gemini 2.5 Flash to identify
+Image analysis node — uses a Gemini vision model to identify
 food ingredients from a base64-encoded image.
 """
 
@@ -8,10 +8,8 @@ from __future__ import annotations
 import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 
-from app.agents.llm import parse_json_list
-from app.config import settings
+from app.agents.llm import ask, parse_json_list
 from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
@@ -67,12 +65,6 @@ def image_analysis_node(state: RecipeGraphState) -> dict:
         }
 
     try:
-        llm = ChatGoogleGenerativeAI(
-            model=settings.GEMINI_MODEL,
-            google_api_key=settings.GOOGLE_API_KEY,
-            temperature=0.1,
-        )
-
         messages = [
             SystemMessage(content=_SYSTEM_PROMPT),
             HumanMessage(
@@ -86,9 +78,7 @@ def image_analysis_node(state: RecipeGraphState) -> dict:
             ),
         ]
 
-        response = llm.invoke(messages)
-        # ``.text`` handles replies made of content blocks as well as strings.
-        ingredients_data = parse_json_list(str(response.text).strip())
+        ingredients_data = parse_json_list(ask(messages, fast=True, as_json=True))
         ingredient_details = []
         for item in ingredients_data:
             name = str(item.get("name", "")).lower().strip()

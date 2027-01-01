@@ -28,8 +28,6 @@ uv sync
 Fill in `backend/.env`:
 
 ```text
-OPENAI_API_KEY=...
-OPENAI_MODEL=gpt-4o
 TAVILY_API_KEY=...
 GOOGLE_API_KEY=...
 SUPABASE_URL=...
@@ -37,13 +35,13 @@ SUPABASE_KEY=...
 ADMIN_TOKEN=...
 ```
 
-`OPENAI_API_KEY` is used for recipes and chat. `GOOGLE_API_KEY` is required for image ingredient detection and for embeddings, and Gemini also takes over recipes and chat if OpenAI fails. `TAVILY_API_KEY` is optional; if it is missing, the backend skips web search and still generates from local retrieval plus the user's ingredients.
+`GOOGLE_API_KEY` is required. It is used for recipes, swaps, chat, photos and embeddings. `TAVILY_API_KEY` is optional; if it is missing, the backend skips web search and still generates from local retrieval plus the user's ingredients.
 
 `SUPABASE_KEY` must be the `service_role` key; keep it on the server. If Supabase is unreachable or empty, the backend searches `data/recipes_tagged.json` by keyword instead, and saved recipes are unavailable.
 
 `ADMIN_TOKEN` is a password you choose. Recipe uploads are disabled until it is set.
 
-Optionally set `OPENAI_MODEL` to the OpenAI model/deployment name you want (defaults to `gpt-4o`).
+The models can be changed with `GEMINI_MAIN_MODEL` (recipes, swaps and chat), `GEMINI_FAST_MODEL` (photos and web results) and `GEMINI_BACKUP_MODEL`; the defaults are in `app/config.py`.
 
 For a new Supabase project, run `supabase_schema.sql` in its SQL editor first.
 
