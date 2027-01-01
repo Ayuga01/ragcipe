@@ -152,6 +152,58 @@ function Dislikes({ items, onChange }) {
   );
 }
 
+/** Four chillies: tap one for that level, tap the first again for none, or drag across. */
+function SpiceMeter({ value, onChange }) {
+  const pressRef = useRef(null);
+
+  const levelAt = (event) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const top = SPICE.length - 1;
+    return Math.min(top, Math.max(0, Math.ceil(((event.clientX - box.left) / box.width) * top)));
+  };
+  const press = (event) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pressRef.current = { level: levelAt(event), dragged: false };
+  };
+  const drag = (event) => {
+    const level = levelAt(event);
+    if (!pressRef.current || level === pressRef.current.level) return;
+    pressRef.current = { level, dragged: true };
+    onChange(level);
+  };
+  const release = () => {
+    if (pressRef.current && !pressRef.current.dragged) {
+      const level = Math.max(1, pressRef.current.level);
+      onChange(level === 1 && value === 1 ? 0 : level);
+    }
+    pressRef.current = null;
+  };
+
+  return (
+    <div
+      className="spice"
+      onPointerDown={press}
+      onPointerMove={drag}
+      onPointerUp={release}
+      onPointerCancel={() => { pressRef.current = null; }}
+    >
+      {SPICE.slice(1).map(([id], index) => (
+        <Food key={id} name="chili" data-on={index < value || undefined} />
+      ))}
+      <input
+        id="spice"
+        type="range"
+        min="0"
+        max={SPICE.length - 1}
+        value={value}
+        aria-valuetext={SPICE[value][1]}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </div>
+  );
+}
+
 function Taste({ profile, setProfile }) {
   const [openPanel, setOpenPanel] = useState('');
   const rowsRef = useRef({});
@@ -227,20 +279,7 @@ function Taste({ profile, setProfile }) {
               <label htmlFor="spice">Spice</label>
               <output htmlFor="spice">{SPICE[spiceIndex][1]}</output>
             </div>
-            <div className="spice">
-              {[1, 2, 3, 4].map((level) => (
-                <Food key={level} name="chili" data-on={level <= spiceIndex || undefined} />
-              ))}
-              <input
-                id="spice"
-                type="range"
-                min="0"
-                max={SPICE.length - 1}
-                value={spiceIndex}
-                aria-valuetext={SPICE[spiceIndex][1]}
-                onChange={(event) => set('spice_level', SPICE[event.target.value][0])}
-              />
-            </div>
+            <SpiceMeter value={spiceIndex} onChange={(level) => set('spice_level', SPICE[level][0])} />
           </div>
 
           <div className="dial">
