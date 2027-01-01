@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Pause, Play, RotateCcw } from 'lucide-react';
+import { Check, Pause, Play, Repeat2, RotateCcw } from 'lucide-react';
 import Food from './Food';
 import { prefersStill } from '../utils/motion';
 import { stepSeconds } from '../utils/recipe';
@@ -89,8 +89,11 @@ function Burst({ foods }) {
   );
 }
 
-/** One step at a time: the current step is open, and finished ones are ticked. */
-export default function Method({ steps, foods }) {
+/**
+ * One step at a time: the current step is open, and finished ones are ticked.
+ * Steps that differ from `original` are marked as changed for a swap.
+ */
+export default function Method({ steps, original, foods, note }) {
   const [current, setCurrent] = useState(0);
   const finished = current >= steps.length;
 
@@ -100,6 +103,7 @@ export default function Method({ steps, foods }) {
         <h2>Method</h2>
         <p>{finished ? 'All done' : `Step ${current + 1} of ${steps.length}`}</p>
       </div>
+      {note}
       <ol>
         {steps.map((step, index) => {
           const state = index < current ? 'done' : index === current ? 'now' : 'next';
@@ -115,11 +119,18 @@ export default function Method({ steps, foods }) {
                 <span className="step__number">
                   {state === 'done' ? <Check size={18} strokeWidth={3.5} aria-label="Done" /> : index + 1}
                 </span>
-                <span>{step}</span>
+                <span>
+                  {step}
+                  {step === original[index] ? null : (
+                    <span className="step__changed">
+                      <Repeat2 size={16} strokeWidth={2.5} aria-hidden="true" /> Changed for your swap
+                    </span>
+                  )}
+                </span>
               </button>
               <div className="step__tools" inert={state === 'now' ? undefined : ''}>
                 <div>
-                  {seconds ? <Timer seconds={seconds} /> : null}
+                  {seconds ? <Timer key={seconds} seconds={seconds} /> : null}
                   <button type="button" className="button button--solid" onClick={() => setCurrent(index + 1)}>
                     {index === steps.length - 1 ? 'Finish' : 'Next step'}
                   </button>

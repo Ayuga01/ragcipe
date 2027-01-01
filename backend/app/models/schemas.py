@@ -142,6 +142,26 @@ class RecipeChatResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Method for swapped ingredients
+# ---------------------------------------------------------------------------
+
+class UsedSwap(BaseModel):
+    ingredient: str = Field(max_length=500)  # the recipe's ingredient line
+    substitute: str = Field(min_length=1, max_length=200)
+
+
+class AdaptMethodRequest(BaseModel):
+    recipe: Annotated[Recipe, AfterValidator(_short_enough)]
+    swaps: list[UsedSwap] = Field(min_length=1, max_length=40)
+    dietary_profile: DietaryProfile = Field(default_factory=DietaryProfile)
+
+
+class AdaptMethodResponse(BaseModel):
+    amounts: list[str]  # one for each swap, in the same order
+    instructions: list[str]
+
+
+# ---------------------------------------------------------------------------
 # Saved Recipes
 # ---------------------------------------------------------------------------
 

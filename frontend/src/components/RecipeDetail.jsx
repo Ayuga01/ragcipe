@@ -3,11 +3,12 @@ import GoLink from './GoLink';
 import Method from './Method';
 import Plate from './Plate';
 import RecipeChat from './RecipeChat';
+import { useSwappedMethod } from '../hooks/useSwappedMethod';
 import { foodLook, recipeTint } from '../utils/foods';
 import { recipeFacts, recipeOrigin, recipeTitle, shoppingLines } from '../utils/recipe';
 import './RecipeDetail.css';
 
-function Ingredient({ line, value, onChange }) {
+function Ingredient({ line, value, swappedText, onChange }) {
   const swappedFor = typeof value === 'string' ? value : null;
   const ready = Boolean(value);
   return (
@@ -21,7 +22,7 @@ function Ingredient({ line, value, onChange }) {
         />
         <span className="ingredient__box"><Check size={16} strokeWidth={4} aria-hidden="true" /></span>
         <span className="ingredient__text">
-          {swappedFor ? <><del>{line.text}</del> <strong>{swappedFor}</strong></> : line.text}
+          {swappedFor ? <><del>{line.text}</del> <strong>{swappedText || swappedFor}</strong></> : line.text}
         </span>
       </label>
       {line.swaps.map((swap) => {
@@ -41,6 +42,30 @@ function Ingredient({ line, value, onChange }) {
   );
 }
 
+/** Says whether the method below already fits the swaps in use. */
+function SwapNote({ swaps, method }) {
+  const names = new Intl.ListFormat('en').format(swaps.map((swap) => swap.substitute));
+  if (method.error) {
+    return (
+      <div className="method__note" data-failed role="alert">
+        <p>{method.error} The steps below still use the original ingredients:</p>
+        <ul>
+          {swaps.map((swap) => (
+            <li key={swap.ingredient}>Use <strong>{swap.substitute}</strong> in place of {swap.ingredient}</li>
+          ))}
+        </ul>
+        <button type="button" className="button" onClick={method.retry}>Try again</button>
+      </div>
+    );
+  }
+  return (
+    <p className="method__note" data-waiting={method.waiting || undefined} role="status">
+      <Repeat2 size={20} strokeWidth={2.5} aria-hidden="true" />
+      <span>{method.waiting ? `Updating the steps for ${names}…` : `Steps updated for ${names}`}</span>
+    </p>
+  );
+}
+
 /**
  * One recipe. `checks` maps an ingredient line to true, false or the name of
  * its swap; lines without an entry start ticked only if the cook has them.
@@ -56,6 +81,22 @@ export default function RecipeDetail({
     const value = valueOf(line);
     return { text: typeof value === 'string' ? value : line.text, ready: !showMissing || Boolean(value) };
   });
+
+  const swaps = shopping
+    .filter((line) => typeof valueOf(line) === 'string')
+    .map((line) => ({ ingredient: line.text, substitute: valueOf(line) }));
+  const method = useSwappedMethod(id, recipe, swaps, profile);
+  // "2 small shallots, chopped" once the amounts are known, and "shallot" until then.
+  const swapTexts = new Map(
+    swaps.map((swap, index) => [swap.ingredient, method.result?.amounts[index] || swap.substitute]),
+  );
+  const cooking = swaps.length
+    ? {
+        ...recipe,
+        ingredients: recipe.ingredients.map((text) => swapTexts.get(text) || text),
+        instructions: method.result?.instructions || recipe.instructions,
+      }
+    : recipe;
 
   return (
     <article className="recipe wrap">
@@ -90,14 +131,20 @@ export default function RecipeDetail({
               key={`${line.text}-${index}`}
               line={showMissing ? line : { ...line, swaps: [] }}
               value={valueOf(line)}
+              swappedText={swapTexts.get(line.text)}
               onChange={(value) => setCheck(line.text, value)}
             />
           ))}
         </ul>
       </section>
 
-      <Method steps={recipe.instructions} foods={recipe.ingredients.filter((text) => !foodLook(text).unknown)} />
-      <RecipeChat recipe={recipe} profile={profile} messages={chat} setMessages={setChat} />
+      <Method
+        steps={cooking.instructions}
+        original={recipe.instructions}
+        foods={cooking.ingredients.filter((text) => !foodLook(text).unknown)}
+        note={swaps.length ? <SwapNote swaps={swaps} method={method} /> : null}
+      />
+      <RecipeChat recipe={cooking} profile={profile} messages={chat} setMessages={setChat} />
     </article>
   );
 }

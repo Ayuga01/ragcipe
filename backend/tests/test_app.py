@@ -14,6 +14,7 @@ from app import limits
 from app.agents import llm
 from app.agents.nodes import (
     image_analysis,
+    method_adapter,
     recipe_chat,
     recipe_generator,
     recipe_retrieval,
@@ -398,6 +399,37 @@ class ApiTests(unittest.TestCase):
                 codes = [self.client.post(f"/api/{path}", json=body).status_code for _ in range(2)]
                 self.assertEqual(codes, [200, 429])
         self.assertEqual((photo.call_count, chat.call_count), (1, 1))
+
+    def adapt(self, reply, profile=None):
+        recipe = {
+            **routes._to_recipe(RECIPE).model_dump(),
+            "ingredients": ["2 cloves garlic", "1 tbsp oil"],
+            "instructions": ["Heat the oil.", "Fry the garlic."],
+        }
+        body = {
+            "recipe": recipe,
+            "swaps": [{"ingredient": "2 cloves garlic", "substitute": "shallot"}],
+            "dietary_profile": profile or {},
+        }
+        with patch.object(method_adapter, "ask", return_value=json.dumps(reply)):
+            return self.client.post("/api/adapt-method", json=body)
+
+    def test_method_follows_a_swap(self):
+        good = {"amounts": ["1 shallot"], "instructions": ["Heat the oil.", "Fry the shallot."]}
+        response = self.adapt(good)
+        self.assertEqual((response.status_code, response.json()), (200, good))
+
+    def test_unusable_or_unsafe_method_is_refused(self):
+        steps, dairy = ["Heat the oil.", "Fry the shallot."], {"allergies": ["dairy"]}
+        for reply in (
+            ["not an object"],
+            {"amounts": ["1 shallot"], "instructions": steps[:1]},
+            {"amounts": [], "instructions": steps},
+            {"amounts": ["1 shallot"], "instructions": ["Heat the oil.", "Fry in butter."]},
+            {"amounts": ["1 shallot in butter"], "instructions": steps},
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.adapt(reply, dairy).status_code, 502)
 
     def test_oversized_requests_are_refused(self):
         big = b"x" * (MAX_BODY_BYTES + 1)
