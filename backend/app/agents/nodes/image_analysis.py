@@ -5,12 +5,12 @@ food ingredients from a base64-encoded image.
 
 from __future__ import annotations
 
-import json
 import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
+from app.agents.llm import parse_json_list
 from app.config import settings
 from app.models.state import RecipeGraphState
 
@@ -87,17 +87,8 @@ def image_analysis_node(state: RecipeGraphState) -> dict:
         ]
 
         response = llm.invoke(messages)
-        raw_text = response.content.strip()
-
-        # Parse JSON — handle markdown fenced blocks just in case
-        json_text = raw_text
-        if "```" in json_text:
-            json_text = json_text.split("```")[1]
-            if json_text.startswith("json"):
-                json_text = json_text[4:]
-            json_text = json_text.strip()
-
-        ingredients_data: list[dict] = json.loads(json_text)
+        # ``.text`` handles replies made of content blocks as well as strings.
+        ingredients_data = parse_json_list(str(response.text).strip())
         ingredient_details = []
         for item in ingredients_data:
             name = str(item.get("name", "")).lower().strip()

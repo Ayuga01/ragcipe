@@ -9,9 +9,8 @@ import json
 import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 
-from app.config import settings
+from app.agents.llm import ask, parse_json_list
 from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
@@ -65,27 +64,15 @@ def substitute_agent_node(state: RecipeGraphState) -> dict:
     )
 
     try:
-        llm = ChatOpenAI(
-            model=settings.OPENAI_MODEL,
-            api_key=settings.OPENAI_API_KEY,
-            temperature=0.3,
-        )
-
-        response = llm.invoke(
+        reply = ask(
             [
                 SystemMessage(content=_SYSTEM_PROMPT),
                 HumanMessage(content=context),
-            ]
+            ],
+            temperature=0.3,
         )
 
-        raw_text = response.content.strip()
-        if "```" in raw_text:
-            raw_text = raw_text.split("```")[1]
-            if raw_text.startswith("json"):
-                raw_text = raw_text[4:]
-            raw_text = raw_text.strip()
-
-        substitutions: list[dict] = json.loads(raw_text)
+        substitutions = parse_json_list(reply)
         logger.info("Generated %d substitution suggestions.", len(substitutions))
 
         return {
