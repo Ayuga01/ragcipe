@@ -6,6 +6,7 @@ then structures the results with the configured Gemini model.
 from __future__ import annotations
 
 import logging
+import re
 
 from langchain_community.tools.tavily_search import TavilySearchResults
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -35,6 +36,7 @@ Return a JSON array where each recipe has:
 - "servings": integer
 - "cuisine": cuisine type
 - "dietary_tags": list of tags like "vegetarian", "gluten-free", etc.
+- "page": integer N of the [Page N] the recipe came from
 - "source": "web"
 
 If a field cannot be determined from the source, use a reasonable default.
@@ -66,6 +68,28 @@ def _build_search_query(ingredients: list[str], profile: dict) -> str:
         parts.append(cooking_time.replace("_", " "))
 
     return " ".join(parts)
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[^\W\d_]{4,}", text.lower()))
+
+
+def _add_links(recipes: list[dict], pages: list[dict]) -> None:
+    """Link each recipe to its page. The model only gives the page's number."""
+    page_words = [_words(f"{p.get('title', '')} {p.get('content', '')}") for p in pages]
+    for recipe in recipes:
+        number = str(recipe.pop("page", None))
+        recipe["source_url"] = ""
+        if not number.isdecimal() or not 1 <= int(number) <= len(pages):
+            continue
+        # A wrong number must not credit the wrong site, so most of the recipe's
+        # own words have to be on the page, and no other page may have more.
+        words = _words(" ".join(str(i) for i in recipe.get("ingredients") or []))
+        found = [len(words & on_page) for on_page in page_words]
+        here = found[int(number) - 1]
+        url = str(pages[int(number) - 1].get("url") or "")
+        if here * 2 > len(words) and here == max(found) and url.startswith(("https://", "http://")):
+            recipe["source_url"] = url
 
 
 def web_search_node(state: RecipeGraphState) -> dict:
@@ -107,11 +131,10 @@ def web_search_node(state: RecipeGraphState) -> dict:
                 "messages": [HumanMessage(content="Web search returned no results.")],
             }
 
+        pages = [r for r in raw_results if isinstance(r, dict)]
         results_text = "\n\n".join(
-            f"Title: {r.get('title', 'N/A')}\nURL: {r.get('url', '')}\n"
-            f"Content: {r.get('content', '')}"
-            for r in raw_results
-            if isinstance(r, dict)
+            f"[Page {i}]\nTitle: {r.get('title', 'N/A')}\nContent: {r.get('content', '')}"
+            for i, r in enumerate(pages, 1)
         )
 
         reply = ask(
@@ -126,6 +149,7 @@ def web_search_node(state: RecipeGraphState) -> dict:
         )
 
         web_recipes = parse_json_list(reply)
+        _add_links(web_recipes, pages)
         logger.info("Structured %d web recipes.", len(web_recipes))
 
         return {

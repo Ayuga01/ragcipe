@@ -72,6 +72,7 @@ For each recipe, output a JSON object with:
 - "dietary_tags": list of strings (e.g. ["vegetarian", "gluten-free"])
 - "source": "recipe book" | "web" (Use "recipe book" if from the retrieved knowledge base, and "web" if from web search results)
 - "book_recipe": integer N of the [Book Recipe N] it came from, or null if it came from the web
+- "web_recipe": integer N of the [Web Recipe N] it came from, or null if it came from the book
 - "missing_ingredients": list of ingredients required but NOT in the user's available set
 
 Return ONLY a JSON array of recipe objects. No other text.
@@ -135,16 +136,26 @@ _SMALL_BATCH = (
 def _restore_facts(
     recipes: list[dict], retrieved: list[dict], web: list[dict], profile: dict
 ) -> None:
-    """Take the link, time and servings from what we know, not from the model."""
+    """Take the source, time and servings from what we know, not from the model."""
     wanted = _servings(profile)
     book = {str(i): r for i, r in enumerate(retrieved, 1)}
+    pages = {str(i): r for i, r in enumerate(web, 1)}
     web_servings = {_web_batch(r, wanted)[1] for r in web}
     for recipe in recipes:
-        original = book.get(str(recipe.pop("book_recipe", None)), {})
-        recipe["source_url"] = (original.get("metadata") or {}).get("source_url", "")
-        recipe["cook_time"] = stored_time(original.get("content", "")) or recipe.get("cook_time")
-        if original:
-            recipe["servings"] = _book_batch(original.get("content", ""), wanted)[1]
+        from_book = book.get(str(recipe.pop("book_recipe", None)))
+        from_web = pages.get(str(recipe.pop("web_recipe", None)))
+        recipe["source_url"] = ""
+        if from_book:
+            content = from_book.get("content", "")
+            recipe["source"] = "recipe book"
+            recipe["source_url"] = (from_book.get("metadata") or {}).get("source_url", "")
+            recipe["cook_time"] = stored_time(content) or recipe.get("cook_time")
+            recipe["servings"] = _book_batch(content, wanted)[1]
+        elif from_web:
+            recipe["source"] = "web"
+            recipe["source_url"] = from_web.get("source_url", "")
+            recipe["cook_time"] = from_web.get("cook_time") or recipe.get("cook_time")
+            recipe["servings"] = _web_batch(from_web, wanted)[1]
         elif recipe.get("servings") not in web_servings:
             recipe["servings"] = wanted
         recipe["note"] = _SMALL_BATCH if recipe["servings"] > wanted else ""
@@ -207,6 +218,7 @@ def _scale_web_recipe(recipe: dict, wanted: int) -> str:
         "servings": servings,
         "ingredients": [scale_line(str(i), factor) for i in recipe.get("ingredients") or []],
     }
+    scaled.pop("source_url", None)  # added back afterwards, so the model can't change it
     return json.dumps(scaled, indent=2, ensure_ascii=False) + _steps_note(factor)
 
 

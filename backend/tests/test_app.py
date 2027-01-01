@@ -22,6 +22,7 @@ from app.agents.nodes import (
     recipe_generator,
     recipe_retrieval,
     substitute_agent,
+    web_search,
 )
 from app.agents.nodes.recipe_retrieval import _build_metadata_filter
 from app.api import routes
@@ -245,6 +246,37 @@ class SourceLinkTests(unittest.TestCase):
         ]
         recipe_generator._restore_facts(recipes, retrieved, [], {})
         self.assertEqual([r["source_url"] for r in recipes], ["https://book/1", "", "", ""])
+
+    def test_web_links_follow_the_recipe_number(self):
+        web = [
+            {"source_url": "https://a.com/1", "servings": 2, "cook_time": "20 minutes"},
+            {"source_url": "https://b.com/2", "servings": 2, "cook_time": "30 minutes"},
+        ]
+        recipes = [
+            {"web_recipe": 2, "source": "recipe book", "source_url": "https://made-up", "cook_time": "5 minutes"},
+            {"web_recipe": 9, "source": "web", "source_url": "https://made-up"},
+        ]
+        recipe_generator._restore_facts(recipes, [], web, {})
+        self.assertEqual([r["source_url"] for r in recipes], ["https://b.com/2", ""])
+        self.assertEqual((recipes[0]["source"], recipes[0]["cook_time"]), ("web", "30 minutes"))
+        self.assertNotIn("a.com", recipe_generator._scale_web_recipe(web[0], 2))
+
+    def test_web_link_needs_the_recipe_to_be_on_the_page(self):
+        pages = [
+            {"url": "https://a.com", "title": "Fried rice", "content": "2 cups rice, 1 onion, soy sauce"},
+            {"url": "https://b.com", "title": "Cake", "content": "flour, butter, sugar"},
+            {"url": "javascript:alert(1)", "title": "Rice", "content": "rice onion sauce"},
+            {"url": "https://c.com", "title": "Rice pudding", "content": "rice, milk, sauce"},
+        ]
+        recipes = [
+            {"ingredients": ["2 cups rice", "1 onion", "soy sauce"], "page": p}
+            for p in (1, "1", 2, 3, 4, 7, 0, None)
+        ]
+        web_search._add_links(recipes, pages)
+        self.assertEqual(
+            [r["source_url"] for r in recipes], ["https://a.com"] * 2 + [""] * 6
+        )
+        self.assertNotIn("page", recipes[0])
 
     def test_link_is_stored_but_not_searched(self):
         document = recipes_to_documents([{**RECIPE, "source_url": "https://book/1"}])[0]
