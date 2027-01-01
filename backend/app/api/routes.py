@@ -13,13 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 
 from app.agents.graph import run_recipe_graph
 from app.agents.nodes.image_analysis import image_analysis_node
-from app.agents.nodes.substitute_agent import substitute_agent_node
 from app.config import settings
-from app.ingredients import is_available
+from app.limits import limiter
 from app.models.schemas import (
     DetectIngredientsRequest,
     DetectIngredientsResponse,
@@ -28,8 +27,6 @@ from app.models.schemas import (
     Recipe,
     RecipeChatRequest,
     RecipeChatResponse,
-    SubstituteRequest,
-    SubstituteResponse,
     SaveRecipeRequest,
     SavedRecipeResponse,
     DeleteRecipeRequest,
@@ -175,10 +172,11 @@ def collection_stats() -> dict[str, Any]:
 
 
 @router.post("/detect-ingredients", response_model=DetectIngredientsResponse)
-def detect_ingredients(request: DetectIngredientsRequest):
+def detect_ingredients(request: DetectIngredientsRequest, http_request: Request):
     """Detect food ingredients from a base64-encoded image."""
     if not request.image_data:
         raise HTTPException(status_code=400, detail="image_data is required.")
+    limiter.charge("photo", http_request)
 
     state: dict[str, Any] = {
         "image_data": request.image_data,
@@ -215,13 +213,14 @@ def detect_ingredients(request: DetectIngredientsRequest):
 
 
 @router.post("/generate-recipes", response_model=GenerateRecipesResponse)
-async def generate_recipes(request: GenerateRecipesRequest):
+async def generate_recipes(request: GenerateRecipesRequest, http_request: Request):
     """Run the full recipe generation pipeline."""
     if not request.ingredients and not request.image_data:
         raise HTTPException(
             status_code=400,
             detail="Provide at least 'ingredients' or 'image_data'.",
         )
+    limiter.charge("search", http_request)
 
     try:
         result = await run_recipe_graph(
@@ -260,64 +259,15 @@ async def generate_recipes(request: GenerateRecipesRequest):
 
 
 # --------------------------------------------------------------------------
-# Ingredient substitution
-# --------------------------------------------------------------------------
-
-
-@router.post("/suggest-alternatives", response_model=list[SubstituteResponse])
-def suggest_alternatives(request: SubstituteRequest):
-    """Suggest substitutions for a recipe's missing ingredients."""
-    recipe_dict = request.recipe.model_dump()
-    missing = [
-        ing
-        for ing in recipe_dict.get("ingredients", [])
-        if not is_available(ing, request.available_ingredients)
-    ]
-
-    if not missing:
-        return []
-
-    state: dict[str, Any] = {
-        "missing_ingredients": missing,
-        "user_ingredients": request.available_ingredients,
-        "dietary_profile": request.dietary_profile.model_dump(),
-        "substitutions": [],
-        "messages": [],
-    }
-
-    result = substitute_agent_node(state)
-
-    if result.get("error"):
-        raise HTTPException(status_code=500, detail=result["error"])
-
-    # Group substitutions by original ingredient
-    raw_subs: list[dict] = result.get("substitutions", [])
-    grouped: dict[str, list[dict]] = {}
-    for sub in raw_subs:
-        original = sub.get("original", "unknown")
-        grouped.setdefault(original, []).append(
-            {
-                "name": sub.get("substitute", ""),
-                "reason": sub.get("reason", ""),
-                "confidence": sub.get("confidence", 0.5),
-            }
-        )
-
-    return [
-        SubstituteResponse(original_ingredient=orig, substitutions=subs)
-        for orig, subs in grouped.items()
-    ]
-
-
-# --------------------------------------------------------------------------
 # Recipe Chat
 # --------------------------------------------------------------------------
 
 @router.post("/recipe-chat", response_model=RecipeChatResponse)
-def recipe_chat(request: RecipeChatRequest):
+def recipe_chat(request: RecipeChatRequest, http_request: Request):
     """Answer questions about a specific recipe."""
+    limiter.charge("chat", http_request)
     result = recipe_chat_agent(request)
-    
+
     if result.get("error"):
         raise HTTPException(status_code=500, detail=result["error"])
         

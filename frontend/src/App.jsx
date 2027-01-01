@@ -15,6 +15,9 @@ const RecipesPage = lazy(loadRecipesPage);
 const SavedPage = lazy(loadSavedPage);
 const LibraryPage = lazy(loadLibraryPage);
 
+// The server refuses more than this in one search.
+const MAX_INGREDIENTS = 40;
+
 const SHOW_LIBRARY = import.meta.env.DEV || import.meta.env.VITE_ENABLE_ADMIN === 'true';
 
 const restoreList = (stored) => (Array.isArray(stored) ? stored : []);
@@ -84,6 +87,11 @@ export default function App() {
   const clearIngredients = useCallback(() => setIngredients([]), [setIngredients]);
 
   const findRecipes = async () => {
+    if (ingredients.length > MAX_INGREDIENTS) {
+      if (pathname !== '/') withTransition(() => navigate('/'));
+      setError(`A search can use up to ${MAX_INGREDIENTS} ingredients. Take ${ingredients.length - MAX_INGREDIENTS} out of the pan.`);
+      return;
+    }
     setFinding(true);
     setError('');
     if (pathname !== '/') withTransition(() => navigate('/'));
@@ -105,7 +113,7 @@ export default function App() {
       setError(
         err instanceof TypeError
           ? "Ragcipe's server can't be reached. Check your connection and try again in a minute."
-          : `The search failed: ${err.message}`,
+          : err.isLimit ? err.message : `The search failed: ${err.message}`,
       );
     } finally {
       setFinding(false);
