@@ -12,6 +12,7 @@ import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.edits import apply_changes
 from app.agents.llm import ask
 from app.dietary import describe_needs, step_violations, violations
 from app.models.schemas import AdaptMethodRequest
@@ -23,8 +24,8 @@ ingredients in a recipe. Rewrite the method so they know exactly what to do with
 the new ingredients.
 
 Rules:
-- Return exactly the same number of steps, in the same order.
-- Copy a step word for word if the swaps don't change it.
+- Return only the steps that the swaps change. The others stay as they are.
+- Keep the steps in order, and never add, join, split or remove one.
 - Steps often use a short name for an ingredient, such as "the oil" or "peas", or
   none at all, such as "add everything else". Find every place a swapped
   ingredient is used, and name the new one there.
@@ -41,7 +42,7 @@ Rules:
 Reply with a JSON object with two keys:
 - "amounts": one string for each swap, in the order given, with the amount and
   preparation of the new ingredient, such as "2 small shallots, finely chopped".
-- "instructions": the list of steps, without step numbers.
+- "steps": an object from the number of each changed step to its new text.
 """
 
 
@@ -73,7 +74,7 @@ def adapt_method(request: AdaptMethodRequest) -> dict[str, list[str]]:
     try:
         data = json.loads(reply)
         amounts = [str(a).strip() for a in data["amounts"]]
-        instructions = [str(s).strip() for s in data["instructions"]]
+        instructions = apply_changes(recipe.instructions, data["steps"])
     except (ValueError, KeyError, TypeError) as exc:
         raise AdaptError("unreadable reply") from exc
 

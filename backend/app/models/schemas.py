@@ -143,6 +143,20 @@ class RecipeChatResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Swaps for missing ingredients
+# ---------------------------------------------------------------------------
+
+class FindSwapsRequest(BaseModel):
+    recipe: Annotated[Recipe, AfterValidator(_short_enough)]
+    ingredients: list[Name] = Field(default_factory=list, max_length=40)  # what the cook has
+    dietary_profile: DietaryProfile = Field(default_factory=DietaryProfile)
+
+
+class FindSwapsResponse(BaseModel):
+    substitutions: list[dict]
+
+
+# ---------------------------------------------------------------------------
 # Method for swapped ingredients
 # ---------------------------------------------------------------------------
 

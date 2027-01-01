@@ -10,9 +10,9 @@ Flow:
     recipe_retrieval
       ├─ (< 2 recipes, or < 2 cuisine matches) → web_search → recipe_generator
       └─ (enough matches)                      → recipe_generator
-    recipe_generator
-      ├─ (has missing ingredients) → substitute_agent → END
-      └─ (no missing)             → END
+    recipe_generator → END
+
+Swaps are found later, by swap_finder, when a recipe is opened.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from app.agents.nodes.image_analysis import image_analysis_node
 from app.agents.nodes.input_parser import input_parser_node
 from app.agents.nodes.recipe_generator import recipe_generator_node
 from app.agents.nodes.recipe_retrieval import recipe_retrieval_node
-from app.agents.nodes.substitute_agent import substitute_agent_node
 from app.agents.nodes.web_search import web_search_node
 from app.cooking_time import time_limit
 from app.dietary import cuisine_key, target_cuisines
@@ -72,14 +71,6 @@ def _route_after_retrieval(state: RecipeGraphState) -> str:
     return "recipe_generator"
 
 
-def _route_after_generation(state: RecipeGraphState) -> str:
-    """Route after generation: substitute if there are missing ingredients."""
-    missing = state.get("missing_ingredients") or []
-    if missing:
-        return "substitute_agent"
-    return END
-
-
 # --------------------------------------------------------------------------
 # Graph construction
 # --------------------------------------------------------------------------
@@ -95,7 +86,6 @@ def build_recipe_graph() -> StateGraph:
     graph.add_node("recipe_retrieval", recipe_retrieval_node)
     graph.add_node("web_search", web_search_node)
     graph.add_node("recipe_generator", recipe_generator_node)
-    graph.add_node("substitute_agent", substitute_agent_node)
 
     # --- Edges ---
     graph.add_conditional_edges(START, _route_start)
@@ -103,8 +93,7 @@ def build_recipe_graph() -> StateGraph:
     graph.add_edge("input_parser", "recipe_retrieval")
     graph.add_conditional_edges("recipe_retrieval", _route_after_retrieval)
     graph.add_edge("web_search", "recipe_generator")
-    graph.add_conditional_edges("recipe_generator", _route_after_generation)
-    graph.add_edge("substitute_agent", END)
+    graph.add_edge("recipe_generator", END)
 
     return graph.compile()
 
@@ -114,7 +103,6 @@ _STEPS = {
     "recipe_retrieval": "book",
     "web_search": "web",
     "recipe_generator": "choose",
-    "substitute_agent": "swaps",
 }
 
 # Compiled graph singleton
@@ -138,7 +126,7 @@ async def run_recipe_graph(
         ingredients: User-provided ingredient list.
         dietary_profile: Dietary preferences (Pydantic model or dict).
         image_data: Optional base64-encoded image.
-        on_step: Called with "book", "web", "choose" or "swaps" as each starts.
+        on_step: Called with "book", "web" or "choose" as each starts.
 
     Returns:
         The final graph state dict.
@@ -161,7 +149,6 @@ async def run_recipe_graph(
         "web_recipes": [],
         "final_recipes": [],
         "missing_ingredients": [],
-        "substitutions": [],
         "error": None,
     }
 

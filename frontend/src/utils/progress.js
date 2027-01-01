@@ -7,13 +7,13 @@ const STEPS = [
     label: 'Your recipes',
     says: (servings) => `Choosing the best ones and setting the amounts for ${servings}.`,
   },
-  { id: 'swaps', label: 'Swaps', says: () => 'Finding swaps for what you don’t have.' },
 ];
+
+const known = (started) => started.filter((id) => STEPS.some((step) => step.id === id));
 
 /** What to show once the server has started `current`, having started `started` so far. */
 export function searchSteps(started) {
-  const current = started.at(-1);
-  const at = STEPS.findIndex((step) => step.id === current);
+  const at = STEPS.findIndex((step) => step.id === known(started).at(-1));
   return STEPS
     .map((step, index) => ({
       ...step,
@@ -24,7 +24,7 @@ export function searchSteps(started) {
 
 /** One sentence on the step in progress, or nothing before the first one. */
 export function describeStep(started, servings) {
-  return STEPS.find((step) => step.id === started.at(-1))?.says(servings);
+  return STEPS.find((step) => step.id === known(started).at(-1))?.says(servings);
 }
 
 /**

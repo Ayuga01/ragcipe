@@ -19,6 +19,7 @@ import httpx
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
+from app import cache
 from app.agents.graph import run_recipe_graph
 from app.agents.nodes.image_analysis import image_analysis_node
 from app.config import settings
@@ -28,6 +29,8 @@ from app.models.schemas import (
     AdaptMethodResponse,
     DetectIngredientsRequest,
     DetectIngredientsResponse,
+    FindSwapsRequest,
+    FindSwapsResponse,
     GenerateRecipesRequest,
     GenerateRecipesResponse,
     Recipe,
@@ -39,6 +42,7 @@ from app.models.schemas import (
 )
 from app.agents.nodes.method_adapter import adapt_method
 from app.agents.nodes.recipe_chat import recipe_chat_agent
+from app.agents.nodes.swap_finder import find_swaps
 from app.services.ingestion import IngestionService
 from app.services.vectorstore import get_vectorstore_service
 from app.services.database import get_database_service
@@ -49,63 +53,6 @@ router = APIRouter(prefix="/api", tags=["recipes"])
 
 # Allowed upload extensions for recipe ingestion
 _ALLOWED_EXTENSIONS = {"pdf", "txt", "json", "csv"}
-
-
-def _ingredient_key(value: str) -> str:
-    """Normalise ingredient text for loose matching."""
-    return re.sub(r"[^a-z0-9\s]", "", value.lower()).strip()
-
-
-def _ingredients_match(left: str, right: str) -> bool:
-    """Return True when two ingredient descriptions likely refer to the same item."""
-    left_key = _ingredient_key(left)
-    right_key = _ingredient_key(right)
-    if not left_key or not right_key:
-        return False
-    return left_key == right_key or left_key in right_key or right_key in left_key
-
-
-def _attach_substitutions_to_recipes(
-    recipes: list[dict],
-    substitutions: list[dict],
-) -> list[dict]:
-    """Attach graph-level substitution suggestions to the recipes that need them."""
-    if not substitutions:
-        return recipes
-
-    for recipe in recipes:
-        missing = recipe.get("missing_ingredients") or []
-        recipe_substitutions = list(recipe.get("substitutions") or [])
-        if not missing:
-            recipe["substitutions"] = recipe_substitutions
-            continue
-
-        seen = {
-            (
-                _ingredient_key(str(sub.get("original", ""))),
-                _ingredient_key(str(sub.get("substitute", sub.get("name", "")))),
-            )
-            for sub in recipe_substitutions
-        }
-
-        for sub in substitutions:
-            original = str(sub.get("original", ""))
-            if not any(_ingredients_match(original, item) for item in missing):
-                continue
-
-            key = (
-                _ingredient_key(original),
-                _ingredient_key(str(sub.get("substitute", sub.get("name", "")))),
-            )
-            if key in seen:
-                continue
-
-            recipe_substitutions.append(sub)
-            seen.add(key)
-
-        recipe["substitutions"] = recipe_substitutions
-
-    return recipes
 
 
 def _to_recipe(raw: dict) -> Recipe:
@@ -236,7 +183,8 @@ async def generate_recipes(request: GenerateRecipesRequest, http_request: Reques
             status_code=400,
             detail="Provide at least 'ingredients' or 'image_data'.",
         )
-    limiter.charge("search", http_request)
+    if not _remembered(request):
+        limiter.charge("search", http_request)
 
     if _PROGRESS_TYPE in http_request.headers.get("accept", ""):
         return StreamingResponse(
@@ -246,6 +194,15 @@ async def generate_recipes(request: GenerateRecipesRequest, http_request: Reques
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
     return await _search(request)
+
+
+def _remembered(request: GenerateRecipesRequest) -> GenerateRecipesResponse | None:
+    """The answer to the same search earlier today."""
+    return None if request.image_data else cache.searches.get(_search_key(request))
+
+
+def _search_key(request: GenerateRecipesRequest) -> str:
+    return cache.search_key(request.ingredients, request.dietary_profile.model_dump())
 
 
 async def _search_with_progress(request: GenerateRecipesRequest) -> AsyncIterator[str]:
@@ -281,6 +238,8 @@ async def _search(
     on_step: Callable[[str], None] | None = None,
 ) -> GenerateRecipesResponse:
     """Run the graph and turn its state into the API's answer."""
+    if remembered := _remembered(request):
+        return remembered
     try:
         result = await run_recipe_graph(
             ingredients=request.ingredients,
@@ -292,17 +251,13 @@ async def _search(
         logger.error("Recipe graph failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    # A failed side step (image, web search, substitutions) only matters if it
+    # A failed side step (image, web search) only matters if it
     # left us with nothing to return.
     if result.get("error") and not result.get("final_recipes"):
         raise HTTPException(status_code=502, detail=result["error"])
 
     # Convert raw recipe dicts → validated Recipe models
     raw_recipes: list[dict] = result.get("final_recipes") or []
-    raw_recipes = _attach_substitutions_to_recipes(
-        raw_recipes,
-        result.get("substitutions") or [],
-    )
     recipes: list[Recipe] = []
     for r in raw_recipes:
         try:
@@ -312,10 +267,14 @@ async def _search(
         except Exception as exc:
             logger.warning("Skipping invalid recipe: %s", exc)
 
-    return GenerateRecipesResponse(
+    response = GenerateRecipesResponse(
         recipes=recipes,
         detected_ingredients=result.get("detected_ingredients", []),
     )
+    # A search that partly failed may do better next time.
+    if recipes and not request.image_data and not result.get("error"):
+        cache.searches.put(_search_key(request), response)
+    return response
 
 
 # --------------------------------------------------------------------------
@@ -335,6 +294,28 @@ def recipe_chat(request: RecipeChatRequest, http_request: Request):
 
 
 # --------------------------------------------------------------------------
+# Swaps for missing ingredients
+# --------------------------------------------------------------------------
+
+
+@router.post("/find-swaps", response_model=FindSwapsResponse)
+def find_swaps_for_recipe(request: FindSwapsRequest, http_request: Request):
+    """Suggest swaps for the ingredients a recipe needs and the cook lacks."""
+    if not request.recipe.missing_ingredients:
+        return FindSwapsResponse(substitutions=[])
+    key = request.model_dump_json(exclude={"recipe": {"substitutions"}})
+    if (known := cache.swaps.get(key)) is None:
+        limiter.charge("swap", http_request)
+        try:
+            known = find_swaps(request)
+        except Exception as exc:
+            logger.error("Finding swaps failed: %s", exc)
+            raise HTTPException(status_code=502, detail="Swaps couldn't be loaded.") from exc
+        cache.swaps.put(key, known)
+    return FindSwapsResponse(substitutions=known)
+
+
+# --------------------------------------------------------------------------
 # Method for swapped ingredients
 # --------------------------------------------------------------------------
 
@@ -342,9 +323,14 @@ def recipe_chat(request: RecipeChatRequest, http_request: Request):
 @router.post("/adapt-method", response_model=AdaptMethodResponse)
 def adapt_method_for_swaps(request: AdaptMethodRequest, http_request: Request):
     """Rewrite a recipe's steps for the swaps the cook has chosen."""
+    key = request.model_dump_json(exclude={"recipe": {"substitutions"}})
+    if known := cache.methods.get(key):
+        return known
     limiter.charge("method", http_request)
     try:
-        return adapt_method(request)
+        answer = adapt_method(request)
+        cache.methods.put(key, answer)
+        return answer
     except Exception as exc:
         logger.error("Adapting the method failed: %s", exc)
         raise HTTPException(
@@ -379,6 +365,7 @@ def ingest_recipes(file: UploadFile = File(...)):
             shutil.copyfileobj(file.file, tmp)
 
         chunks_added = IngestionService().ingest_file(str(tmp_path), extension)
+        cache.searches.clear()
         return {
             "status": "success",
             "filename": file.filename,

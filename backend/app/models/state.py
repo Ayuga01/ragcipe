@@ -46,8 +46,5 @@ class RecipeGraphState(TypedDict):
     # Ingredients required by recipes but missing from user's list
     missing_ingredients: list[str]
 
-    # Suggested substitutions for missing ingredients
-    substitutions: list[dict]
-
     # Error message (None when everything is fine)
     error: str | None
