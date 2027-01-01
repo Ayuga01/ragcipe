@@ -104,11 +104,10 @@ Cuisine and diet filters need each recipe to have `cuisine` and `diet_type`. `ta
 
 1. Start the backend with `uv run uvicorn app.main:app --reload`.
 2. Start the frontend with `npm run dev`.
-3. Open the Scan page.
-4. Upload or capture an ingredient image.
-5. Analyze ingredients.
-6. Edit the ingredient list and diet profile.
-7. Generate recipes.
+3. On the Kitchen page, type ingredients, upload a photo or use the camera.
+4. Remove anything the photo got wrong, and set your diet, allergies and cuisine.
+5. Choose Find recipes.
+6. Open a recipe to see what to buy, possible swaps and the method, or ask a question about it.
 
 ## Notes
 

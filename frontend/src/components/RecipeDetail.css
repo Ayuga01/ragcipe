@@ -1,0 +1,468 @@
+.recipe {
+  display: grid;
+  gap: 1.25rem;
+  padding-block: 0.25rem 4rem;
+}
+
+.recipe__back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.375rem;
+}
+
+.recipe__head {
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem 2.5rem;
+  background: var(--tint);
+}
+
+.recipe__head .plate {
+  width: min(19rem, 76%);
+}
+
+.recipe__head h1 {
+  margin-bottom: 0.75rem;
+  font-size: clamp(2.25rem, 8vw, 4rem);
+}
+
+.recipe__head p {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.recipe__head > div {
+  width: 100%;
+}
+
+.recipe__action {
+  margin-top: 1.25rem;
+}
+
+.method__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.method__head p {
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+/* Ingredients */
+/* Columns even themselves out, so a long list fills the width instead of running down. */
+.ingredients ul {
+  columns: 19rem 3;
+  column-gap: 2.5rem;
+}
+
+.ingredient {
+  border-top: 2px solid var(--rim);
+  break-inside: avoid;
+}
+
+.ingredient label {
+  display: flex;
+  gap: 0.75rem;
+  padding-block: 0.625rem;
+}
+
+.ingredient__box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border: 2.5px solid var(--cobalt);
+  border-radius: 0.5rem;
+  background: var(--enamel);
+  color: #fff;
+  transition: background-color 0.15s, border-color 0.15s, scale 0.3s cubic-bezier(0.2, 2.4, 0.4, 1);
+}
+
+.ingredient__box svg {
+  scale: 0;
+  transition: scale 0.25s cubic-bezier(0.2, 2, 0.4, 1);
+}
+
+.ingredient label:hover .ingredient__box {
+  background: var(--butter);
+}
+
+.ingredient label:active .ingredient__box {
+  scale: 0.8;
+}
+
+.ingredient[data-ready] .ingredient__box {
+  border-color: var(--leaf);
+  background: var(--leaf);
+}
+
+.ingredient[data-ready] .ingredient__box svg {
+  scale: 1;
+}
+
+.ingredient input:focus-visible + .ingredient__box {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 2px;
+}
+
+.ingredient__text {
+  overflow-wrap: anywhere;
+}
+
+.ingredient del {
+  color: var(--ink-soft);
+}
+
+.swap {
+  margin: 0 0 0.75rem 2.375rem;
+}
+
+.swap button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.875rem 0.375rem 0.625rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--butter);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.swap button svg {
+  flex: none;
+  transition: rotate 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.swap button:hover svg {
+  rotate: 180deg;
+}
+
+.swap button[aria-pressed='true'] {
+  background: var(--leaf-pale);
+}
+
+.swap p {
+  margin-top: 0.375rem;
+  color: var(--ink-soft);
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+/* Method */
+.step {
+  border-radius: 1.125rem;
+  transition: background-color 0.3s;
+}
+
+.step[data-state='now'] {
+  background: var(--cloth);
+}
+
+.step__text {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem;
+  border: 0;
+  border-radius: 1.125rem;
+  background: none;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+.step__text > span:last-child {
+  max-width: 62ch;
+  padding-top: 0.25rem;
+}
+
+.step[data-state='now'] .step__text > span:last-child {
+  padding-top: 0;
+  font-size: 1.3125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.step[data-state='done'] .step__text {
+  color: var(--ink-soft);
+}
+
+.step__number {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--cloth);
+  font: 400 1.125rem/1 var(--display);
+  transition: background-color 0.2s, color 0.2s, scale 0.3s cubic-bezier(0.2, 2, 0.4, 1);
+}
+
+.step__text:hover .step__number {
+  scale: 1.1;
+}
+
+.step[data-state='now'] .step__number {
+  background: var(--cobalt);
+  color: #fff;
+}
+
+.step[data-state='done'] .step__number {
+  background: var(--leaf);
+  color: #fff;
+}
+
+.step__tools {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s cubic-bezier(0.3, 1, 0.3, 1);
+}
+
+.step[data-state='now'] .step__tools {
+  grid-template-rows: 1fr;
+}
+
+.step__tools > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 0;
+  padding-left: 3.75rem;
+  overflow: hidden;
+}
+
+/* The bottom gap is on the children, so a closed step has no height. */
+.step__tools > div > * {
+  margin-block: 0.25rem 1rem;
+}
+
+.timer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 700;
+}
+
+.timer__left {
+  position: relative;
+  min-width: 5rem;
+  padding: 0.5rem 0.75rem;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--enamel);
+  font: 400 1.375rem/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  isolation: isolate;
+}
+
+.timer__left::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--butter);
+  transform: scaleX(var(--left));
+  transform-origin: left;
+  transition: transform 0.3s linear;
+}
+
+.timer[data-done] .timer__left {
+  background: var(--tomato);
+  color: #fff;
+  animation: ring 0.4s ease-in-out 5 alternate;
+}
+
+@keyframes ring {
+  from {
+    rotate: -4deg;
+  }
+
+  to {
+    rotate: 4deg;
+    scale: 1.06;
+  }
+}
+
+.method__finished {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: 1.125rem;
+  background: var(--butter);
+}
+
+.method__finished strong {
+  font: 400 1.75rem/1 var(--display);
+}
+
+.burst {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.burst span {
+  position: absolute;
+  width: 3rem;
+  margin: -1.5rem;
+  opacity: 0;
+  animation: burst 1.5s var(--delay) linear;
+}
+
+@keyframes burst {
+  0% {
+    opacity: 1;
+    transform: scale(0.3);
+    animation-timing-function: cubic-bezier(0.1, 0.8, 0.4, 1);
+  }
+
+  45% {
+    opacity: 1;
+    transform: translate(calc(var(--x) * 0.7), var(--y)) rotate(calc(var(--turn) * 0.5));
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.4);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), 12rem) rotate(var(--turn));
+  }
+}
+
+/* Chat */
+.chat__inside {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.chat__messages {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.chat__messages:empty {
+  display: none;
+}
+
+.chat__question,
+.chat__answer,
+.chat__pending {
+  max-width: 62ch;
+}
+
+.chat__question {
+  justify-self: end;
+  padding: 0.625rem 1rem;
+  border-radius: 1.25rem 1.25rem 0.25rem;
+  background: var(--butter);
+  font-weight: 600;
+  animation: say 0.28s cubic-bezier(0.2, 1.5, 0.4, 1);
+  transform-origin: bottom right;
+}
+
+.chat__answer {
+  display: grid;
+  gap: 0.5rem;
+  justify-self: start;
+  padding: 0.75rem 1rem;
+  border-radius: 1.25rem 1.25rem 1.25rem 0.25rem;
+  background: var(--cloth);
+  animation: say 0.28s cubic-bezier(0.2, 1.5, 0.4, 1);
+  transform-origin: bottom left;
+}
+
+@keyframes say {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+
+.chat__answer ul,
+.chat__answer ol {
+  padding-left: 1.25rem;
+  list-style: revert;
+}
+
+.chat__pending {
+  color: var(--ink-soft);
+}
+
+.chat__suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.chat form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+@media (min-width: 46rem) {
+  .recipe__head {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    padding: 1.75rem 2.25rem;
+  }
+
+  .recipe__head .plate {
+    width: clamp(14rem, 26vw, 19rem);
+  }
+}
+
+@media (min-width: 60rem) {
+  .recipe {
+    grid-template-columns: minmax(0, 1fr) 25rem;
+    gap: 1.25rem 1.5rem;
+  }
+
+  .recipe__back,
+  .recipe__head,
+  .ingredients {
+    grid-column: 1 / -1;
+  }
+
+  /* As tall as the method beside it; a long conversation scrolls inside. */
+  .chat {
+    contain: size;
+    min-height: 28rem;
+  }
+
+  .chat__inside {
+    position: sticky;
+    top: 1rem;
+    height: 100%;
+    max-height: calc(100dvh - 4rem);
+  }
+
+  .chat__messages {
+    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cobalt) transparent;
+  }
+
+  .chat form {
+    margin-top: auto;
+  }
+}

@@ -1,0 +1,339 @@
+/* White enamelware with cobalt rims, set out on a gingham cloth. */
+:root {
+  --enamel: #ffffff;
+  --cloth: #eaf1fc;
+  --rim: #d3dff5;
+  --cobalt: #1d3a92;
+  --ink: #1c2a63;
+  --ink-soft: #535f92;
+  --tomato: #d93822;
+  --tomato-deep: #b92a17;
+  --butter: #ffd65c;
+  --leaf: #2c8043;
+  --leaf-pale: #dcf0d6;
+
+  --display: 'Bagel Fat One', 'Arial Rounded MT Bold', sans-serif;
+  --body: 'Figtree Variable', 'Avenir Next', sans-serif;
+
+  --gutter: clamp(1rem, 3vw, 2rem);
+  --page: 84rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  overflow-x: clip;
+  background-color: #eff5fe;
+  background-image:
+    linear-gradient(90deg, rgb(112 155 226 / 0.1) 50%, transparent 50%),
+    linear-gradient(rgb(112 155 226 / 0.1) 50%, transparent 50%);
+  background-size: 3.5rem 3.5rem;
+  color: var(--ink);
+  font: 500 1.0625rem/1.5 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 1.625rem;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+label {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 3px;
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--page) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The frame around every module */
+.tray {
+  min-width: 0;
+  padding: 1rem 1.125rem;
+  border: 4px solid var(--cobalt);
+  border-radius: 1.75rem;
+  background: var(--enamel);
+  box-shadow: 0 0.625rem 1.125rem rgb(28 42 99 / 0.16);
+}
+
+/* Buttons */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.875rem;
+  padding: 0.5rem 1.125rem;
+  border: 2.5px solid var(--cobalt);
+  border-radius: 1.5rem;
+  background: var(--enamel);
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background-color 0.15s, scale 0.2s cubic-bezier(0.2, 2, 0.4, 1);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--butter);
+}
+
+.button:active:not(:disabled) {
+  scale: 0.95;
+}
+
+.button--solid {
+  background: var(--cobalt);
+  color: #fff;
+}
+
+.button--solid:hover:not(:disabled) {
+  background: #2c50ba;
+}
+
+.button:disabled {
+  opacity: 0.45;
+}
+
+.text-button {
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+.text-button:hover {
+  text-decoration-color: var(--tomato);
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 2.5px solid var(--cobalt);
+  border-radius: 50%;
+  background: var(--enamel);
+  transition: background-color 0.15s, scale 0.2s cubic-bezier(0.2, 2, 0.4, 1);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--butter);
+}
+
+.icon-button:active:not(:disabled) {
+  scale: 0.88;
+}
+
+.icon-button:disabled {
+  opacity: 0.35;
+}
+
+/* Fields */
+.field {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.875rem;
+  padding: 0.5rem 1rem;
+  border: 2.5px solid var(--cobalt);
+  border-radius: 1.5rem;
+  background: var(--enamel);
+}
+
+.field::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+textarea.field {
+  min-height: 6rem;
+  border-radius: 1rem;
+  resize: vertical;
+}
+
+.error {
+  color: var(--tomato-deep);
+  font-weight: 700;
+  text-wrap: pretty;
+}
+
+/* Header */
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-block: 0.875rem;
+}
+
+.wordmark {
+  color: var(--tomato);
+  font: 400 1.875rem/1 var(--display);
+  text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  margin-inline: -0.25rem;
+}
+
+.site-nav a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: clamp(0.5rem, 2.4vw, 1.125rem);
+  border-radius: 1.375rem;
+  font-weight: 700;
+  text-decoration: none;
+  isolation: isolate;
+}
+
+.site-nav a:hover {
+  background: rgb(255 255 255 / 0.8);
+}
+
+/* One marker that glides between pages. */
+.site-nav a[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--butter);
+  view-transition-name: nav-marker;
+}
+
+@media (max-width: 29.99rem) {
+  .site-header {
+    gap: 0;
+  }
+
+  .wordmark {
+    font-size: 1.5rem;
+  }
+
+  .site-nav a {
+    padding-inline: 0.4375rem;
+    font-size: 1rem;
+  }
+}
+
+/* Pages */
+.page {
+  padding-block: 1rem 4rem;
+}
+
+.page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.page h1 {
+  font-size: clamp(2.125rem, 7vw, 3.25rem);
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  max-width: 36rem;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+}
+
+.empty p {
+  font-size: 1.1875rem;
+  text-wrap: pretty;
+}
+
+::view-transition-group(*) {
+  animation-duration: 0.42s;
+  animation-timing-function: cubic-bezier(0.3, 1.1, 0.35, 1);
+}
+
+/* Let the menu words show through the marker as it slides over them. */
+::view-transition-group(nav-marker) {
+  mix-blend-mode: multiply;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.22s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

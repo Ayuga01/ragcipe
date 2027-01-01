@@ -1,0 +1,24 @@
+.library {
+  max-width: 36rem;
+  padding: clamp(1.25rem, 5vw, 2rem);
+}
+
+.library h1 {
+  margin-bottom: 0.75rem;
+}
+
+.library form {
+  display: grid;
+  justify-items: start;
+  gap: 0.375rem;
+  margin-top: 2rem;
+}
+
+.library label {
+  margin-top: 0.5rem;
+  font-weight: 700;
+}
+
+.library form .button {
+  margin-top: 1rem;
+}
