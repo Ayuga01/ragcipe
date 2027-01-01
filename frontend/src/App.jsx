@@ -5,6 +5,7 @@ import KitchenPage from './pages/KitchenPage';
 import { api } from './utils/api';
 import { withTransition } from './utils/motion';
 import { restoreProfile } from './utils/profile';
+import { leaveSplash } from './utils/splash';
 import { useStoredState } from './utils/storage';
 
 const loadRecipesPage = () => import('./pages/RecipesPage');
@@ -48,6 +49,10 @@ export default function App() {
   const [checks, setChecks] = useStoredState('checks', restoreChecks);
   const [finding, setFinding] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    leaveSplash();
+  }, []);
 
   // The hosted server sleeps when idle, so wake it while the user is choosing food.
   useEffect(() => {
