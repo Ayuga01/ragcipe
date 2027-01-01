@@ -28,6 +28,7 @@ from app.agents.nodes.recipe_generator import recipe_generator_node
 from app.agents.nodes.recipe_retrieval import recipe_retrieval_node
 from app.agents.nodes.substitute_agent import substitute_agent_node
 from app.agents.nodes.web_search import web_search_node
+from app.cooking_time import time_limit
 from app.dietary import cuisine_key, target_cuisines
 from app.models.schemas import DietaryProfile
 from app.models.state import RecipeGraphState
@@ -53,7 +54,8 @@ def _route_after_retrieval(state: RecipeGraphState) -> str:
     profile = state.get("dietary_profile") or {}
 
     # If we have no results at all, always go to web
-    if len(retrieved) < 2:
+    # A time limit rules out many recipes, so look for more a little sooner.
+    if len(retrieved) < (3 if time_limit(profile) else 2):
         return "web_search"
 
     # Check whether the results actually match the user's cuisine request

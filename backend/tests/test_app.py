@@ -11,7 +11,9 @@ from langchain_core.messages import AIMessage
 
 import import_recipes
 from app import limits
-from app.agents import llm
+from app.agents import graph, llm
+from app.amounts import batch, scale_line
+from app.cooking_time import fits_time
 from app.agents.nodes import (
     image_analysis,
     method_adapter,
@@ -240,13 +242,108 @@ class SourceLinkTests(unittest.TestCase):
             {"book_recipe": 1, "source_url": "https://made-up"},
             {"book_recipe": 2}, {"book_recipe": None, "source_url": "https://made-up"}, {},
         ]
-        recipe_generator._add_source_links(recipes, retrieved)
+        recipe_generator._restore_facts(recipes, retrieved, [], {})
         self.assertEqual([r["source_url"] for r in recipes], ["https://book/1", "", "", ""])
 
     def test_link_is_stored_but_not_searched(self):
         document = recipes_to_documents([{**RECIPE, "source_url": "https://book/1"}])[0]
         self.assertEqual(document.metadata["source_url"], "https://book/1")
         self.assertNotIn("https", document.page_content)
+
+
+class TimeAndServingsTests(unittest.TestCase):
+    def test_time_limits(self):
+        for time, steps, limit, fits in [
+            ("15 minutes", [], "under_15_min", True),
+            ("20 minutes", [], "under_15_min", False),
+            ("1 hour", [], "under_60_min", True),
+            ("1 hour 5 minutes", [], "under_60_min", False),
+            ("1.5 hours", [], "under_60_min", False),
+            ("25-35 minutes", [], "under_30_min", True),
+            ("Unknown", [], "under_60_min", False),
+            ("3 days", [], "no_limit", True),
+            # The stated time leaves out the waiting.
+            ("30 minutes", ["Marinate for 24 hours."], "under_30_min", False),
+            ("30 minutes", ["Chill overnight."], "under_30_min", False),
+            ("30 minutes", ["Fry for 5 minutes.", "Bake for 20 minutes."], "under_30_min", True),
+            ("10 minutes", ["Rest 12 minutes.", "Bake 15 minutes."], "under_15_min", False),
+        ]:
+            with self.subTest(time=time, steps=steps, limit=limit):
+                self.assertEqual(fits_time(time, steps, {"cooking_time": limit}), fits)
+
+    def test_amounts_are_scaled_and_sizes_are_not(self):
+        for line, factor, expected in [
+            ("2 cups (250 g) flour", 2, "4 cups (500 g) flour"),
+            ("1 ½ tsp salt", 0.5, "¾ tsp salt"),
+            ("1/2 tsp paprika", 3, "1 ½ tsp paprika"),
+            ("2 to 3 cloves garlic", 2, "4 to 6 cloves garlic"),
+            ("¼ cup milk", 0.25, "1 tbsp milk"),
+            ("1 can (15 oz) peas", 2, "2 can (15 oz) peas"),
+            ("2 (14 oz) cans tomatoes", 0.5, "1 (14 oz) cans tomatoes"),
+            ("500 g beef, cut into 1-inch cubes", 0.5, "250 g beef, cut into 1-inch cubes"),
+            ("1-inch piece ginger", 2, "1-inch piece ginger"),
+            ("2 cups 1% milk", 0.5, "1 cups 1% milk"),
+            ("1 large or 2 small onions", 2, "2 large or 4 small onions"),
+            ("Zest and juice of 1 lemon", 2, "Zest and juice of 2 lemon"),
+            ("Salt to taste", 3, "Salt to taste"),
+            ("1 l oil, heated to 190 C", 2, "2 l oil, heated to 190 C"),
+            ("3 eggs", 1, "3 eggs"),
+            ("½ cup (120 ml) sugar", 0.1, "¾ tbsp (12 ml) sugar"),
+            ("1 tbsp oil", 0.25, "¾ tsp oil"),
+            ("4 cups (1 kg/2.2 lb) custard", 0.5, "2 cups (½ kg/1 ⅛ lb) custard"),
+            ("1 cup (250 ml/½ pint) milk", 2, "2 cup (500 ml/1 pint) milk"),
+            ("1 onion", 1 / 6, "⅙ onion"),
+            ("½ tsp salt", 1 / 3, "⅛ tsp salt"),
+            ("1 ¾ cup flour", 0.25, "½ cup flour"),
+            ("½ tsp salt", 0.1, "a pinch of salt"),
+            ("1–2 tbsp oil", 0.25, "¼–½ tbsp oil"),
+        ]:
+            with self.subTest(line=line, factor=factor):
+                self.assertEqual(scale_line(line, factor), expected)
+
+    def test_baking_has_a_smallest_batch(self):
+        cookies, stew = ["2 cups flour", "1 egg"], ["1 kg beef", "4 carrots"]
+        self.assertEqual(batch(20, 2, cookies), (0.25, 5))
+        self.assertEqual(batch(20, 2, stew), (0.1, 2))
+        self.assertEqual(batch(6, 2, cookies), (2 / 6, 2))
+        self.assertEqual(batch(4, 8, cookies), (2, 8))
+        recipe = {**RECIPE, "servings": 20, "ingredients": cookies}
+        document = recipes_to_documents([recipe])[0]
+        retrieved = [{"content": document.page_content, "metadata": {}}]
+        recipes = [{"book_recipe": 1}, {"servings": 5}, {"servings": 9}]
+        recipe_generator._restore_facts(recipes, retrieved, [recipe], {"serving_size": 2})
+        self.assertEqual([r["servings"] for r in recipes], [5, 5, 2])
+        self.assertEqual([bool(r["note"]) for r in recipes], [True, True, False])
+
+    def test_generator_gets_scaled_amounts_and_keeps_the_real_time(self):
+        document = recipes_to_documents([{**RECIPE, "servings": 4}])[0]
+        retrieved = [{"content": document.page_content, "metadata": document.metadata}]
+        reply = json.dumps([{**RECIPE, "book_recipe": 1, "cook_time": "5 minutes", "servings": 9}])
+        profile = {"serving_size": 2, "cooking_time": "under_30_min"}
+        with patch.object(recipe_generator, "ask", return_value=reply) as ask:
+            state = {"user_ingredients": ["lentil"], "dietary_profile": profile}
+            result = recipe_generator.recipe_generator_node({**state, "retrieved_recipes": retrieved})
+            self.assertIn("- ½ cup lentils", ask.call_args[0][0][1].content)
+            self.assertIn("multiply those by 0.5", ask.call_args[0][0][1].content)
+            [recipe] = result["final_recipes"]
+            self.assertEqual((recipe["cook_time"], recipe["servings"]), ("30 minutes", 2))
+            # The model can't get a slow recipe past the limit by changing its time.
+            profile["cooking_time"] = "under_15_min"
+            result = recipe_generator.recipe_generator_node({**state, "retrieved_recipes": retrieved})
+            self.assertEqual(result["final_recipes"], [])
+
+    def test_slow_recipes_are_not_retrieved_and_few_results_search_the_web(self):
+        docs = recipes_to_documents([
+            {**RECIPE, "title": f"Dal {minutes}", "cook_time": f"{minutes} minutes"}
+            for minutes in (10, 15, 40)
+        ])
+        store = MagicMock()
+        store.get_hybrid_retriever.return_value.invoke.return_value = docs
+        state = {"user_ingredients": ["lentils"], "dietary_profile": {"cooking_time": "under_15_min"}}
+        with patch.object(recipe_retrieval, "get_vectorstore_service", return_value=store):
+            found = recipe_retrieval.recipe_retrieval_node(state)["retrieved_recipes"]
+        self.assertEqual(len(found), 2)
+        self.assertEqual(graph._route_after_retrieval({**state, "retrieved_recipes": found}), "web_search")
 
 
 class ImportTests(unittest.TestCase):

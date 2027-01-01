@@ -121,6 +121,7 @@ def _to_recipe(raw: dict) -> Recipe:
         source="web" if str(raw.get("source")).lower() == "web" else "recipe book",
         source_url=str(raw.get("source_url") or ""),
         cuisine=str(raw.get("cuisine") or ""),
+        note=str(raw.get("note") or ""),
         dietary_tags=strings("dietary_tags"),
         missing_ingredients=strings("missing_ingredients"),
         substitutions=raw.get("substitutions") or [],
