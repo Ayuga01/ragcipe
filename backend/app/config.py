@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     # --- Model Defaults ---
     OPENAI_MODEL: str = "gpt-4o"
     GEMINI_MODEL: str = "gemini-2.5-flash"
-    EMBEDDING_MODEL: str = "text-embedding-3-small"
+    # Stored vectors only work with the model that made them: re-ingest after changing it.
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 
     # --- Storage & DB ---
     SUPABASE_URL: str = ""

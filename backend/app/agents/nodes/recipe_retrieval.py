@@ -88,34 +88,30 @@ def _extract_recipe_ingredients(content: str) -> list[str]:
     return [_normalise_ingredient(m) for m in matches if _normalise_ingredient(m)]
 
 
-def _count_missing_ingredients(
-    recipe_ingredients: list[str],
-    user_ingredients: set[str],
-) -> int:
-    """Count how many recipe ingredients are NOT in the user's available set.
+# Most kitchens have these, so needing them doesn't count against a recipe.
+_STAPLES = ("water", "ice", "salt", "pepper", "cooking oil", "vegetable oil", "olive oil")
+_NOT_STAPLES = ("bell pepper", "chile pepper", "chili pepper", "hot pepper", "red pepper", "green pepper")
 
-    Compares whole words; see ``is_available``.
-    """
-    return sum(
-        not is_available(ri, user_ingredients) for ri in recipe_ingredients
-    )
+
+def _is_staple(ingredient: str) -> bool:
+    return is_available(ingredient, _STAPLES) and not is_available(ingredient, _NOT_STAPLES)
 
 
 def _filter_by_ingredients(
     recipes: list[dict],
     user_ingredients: list[str],
-    max_missing: int = 4,
+    max_missing: int = 5,
 ) -> list[dict]:
-    """Drop recipes needing more than ``max_missing`` ingredients the user lacks."""
+    """Keep recipes that use something the user has and need few other things."""
     user_set = {_normalise_ingredient(i) for i in user_ingredients}
-    return [
-        recipe
-        for recipe in recipes
-        if _count_missing_ingredients(
-            _extract_recipe_ingredients(recipe["content"]), user_set
-        )
-        <= max_missing
-    ]
+    kept: list[dict] = []
+    for recipe in recipes:
+        needed = _extract_recipe_ingredients(recipe["content"])
+        missing = [i for i in needed if not is_available(i, user_set)]
+        to_buy = [i for i in missing if not _is_staple(i)]
+        if len(missing) < len(needed) and len(to_buy) <= max_missing:
+            kept.append(recipe)
+    return kept
 
 
 # ── Main node ───────────────────────────────────────────────────────

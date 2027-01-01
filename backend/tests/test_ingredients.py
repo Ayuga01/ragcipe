@@ -5,7 +5,7 @@ import unittest
 from langchain_core.documents import Document
 
 from app.agents.nodes.input_parser import _normalise
-from app.agents.nodes.recipe_retrieval import _count_missing_ingredients
+from app.agents.nodes.recipe_retrieval import _filter_by_ingredients
 from app.ingredients import is_available, tokenise
 from app.services.vectorstore import VectorStoreService
 
@@ -56,7 +56,7 @@ class MatchingTests(unittest.TestCase):
                 self.assertFalse(is_available(needed, [have]))
 
     def test_blank_user_ingredient_matches_nothing(self):
-        self.assertEqual(_count_missing_ingredients(["beef", "rice"], {""}), 2)
+        self.assertEqual(_filter_by_ingredients([{"content": "- beef\n- rice"}], [""]), [])
 
 
 class Bm25Tests(unittest.TestCase):

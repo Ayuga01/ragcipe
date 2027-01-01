@@ -119,6 +119,7 @@ def _to_recipe(raw: dict) -> Recipe:
         difficulty=str(raw.get("difficulty") or "medium"),
         servings=int(servings.group()) if servings else 2,
         source="web" if str(raw.get("source")).lower() == "web" else "recipe book",
+        source_url=str(raw.get("source_url") or ""),
         cuisine=str(raw.get("cuisine") or ""),
         dietary_tags=strings("dietary_tags"),
         missing_ingredients=strings("missing_ingredients"),

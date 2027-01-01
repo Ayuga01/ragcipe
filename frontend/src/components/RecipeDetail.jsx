@@ -69,6 +69,12 @@ export default function RecipeDetail({
           <h1>{recipeTitle(recipe)}</h1>
           <p>{recipeFacts(recipe)}</p>
           <p>{recipeOrigin(recipe)}</p>
+          {recipe.source_url?.startsWith('https://en.wikibooks.org/') ? (
+            <p className="recipe__credit">
+              Adapted from the <a href={recipe.source_url} target="_blank" rel="noreferrer">Wikibooks Cookbook</a>
+              {' '}under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+            </p>
+          ) : null}
           <div className="recipe__action">{action}</div>
         </div>
       </header>
