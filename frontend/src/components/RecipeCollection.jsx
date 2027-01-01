@@ -1,0 +1,41 @@
+import { useState } from 'react';
+import { useParams } from 'react-router-dom';
+import RecipeDetail from './RecipeDetail';
+import RecipeGrid from './RecipeGrid';
+
+/**
+ * Recipe cards, or the one recipe in the address. `items` is [{ id, recipe }],
+ * `head` goes above the cards, and `renderAction` draws one recipe's button.
+ */
+export default function RecipeCollection({
+  items, basePath, backLabel, head, renderAction, showMissing = false, checks, setChecks, deal,
+}) {
+  const { recipeId } = useParams();
+  const [chats, setChats] = useState({});
+  const open = items.find((item) => String(item.id) === recipeId);
+
+  if (!open) {
+    return (
+      <div className="page wrap">
+        {head}
+        <RecipeGrid items={items} basePath={basePath} checks={checks} showMissing={showMissing} deal={deal} />
+      </div>
+    );
+  }
+  const { id, recipe } = open;
+  return (
+    <RecipeDetail
+      key={id}
+      id={id}
+      recipe={recipe}
+      basePath={basePath}
+      backLabel={backLabel}
+      showMissing={showMissing}
+      action={renderAction(open)}
+      checks={checks[id]}
+      setCheck={(text, value) => setChecks((all) => ({ ...all, [id]: { ...all[id], [text]: value } }))}
+      chat={chats[id] || []}
+      setChat={(update) => setChats((all) => ({ ...all, [id]: update(all[id] || []) }))}
+    />
+  );
+}

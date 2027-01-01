@@ -4,11 +4,12 @@ const path = require('path');
 
 
 const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="100" fill="#f5b942"/>
-  <g transform="translate(16, 16) scale(20)">
-    <path d="M17 21a1 1 0 0 0 1-1v-5.35c0-.457.316-.844.727-1.041a4 4 0 0 0-2.134-7.589v-.02a4 4 0 0 0-7.186 0v.02a4 4 0 0 0-2.134 7.589c.411.197.727.584.727 1.041V20a1 1 0 0 0 1 1Z" fill="none" stroke="#12121a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M6 17h12" fill="none" stroke="#12121a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <circle cx="32" cy="32" r="31" fill="#1d3a92"/>
+  <circle cx="32" cy="32" r="26" fill="#fff"/>
+  <g transform="translate(12 11) scale(.62)">
+    <path d="M32 15c13-6 27 3 27 18S47 59 32 59 5 48 5 33s14-24 27-18Z" fill="#e8432e"/>
+    <path d="M32 17c-4-6-10-7-15-5 4 1 7 4 7 8 3-1 6 0 8 6 2-6 5-7 8-6 0-4 3-7 7-8-5-2-11-1-15 5Z" fill="#3f9148"/>
   </g>
 </svg>
 `;
