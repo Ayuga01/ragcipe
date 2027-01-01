@@ -8,7 +8,8 @@ import App from './App.jsx';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter future={{ v7_startTransition: false, v7_relativeSplatPath: true }}>
+    {/* Pages must change at once: withTransition animates between before and after. */}
+    <BrowserRouter useTransitions={false}>
       <App />
     </BrowserRouter>
   </React.StrictMode>,
