@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 
 app = FastAPI(
-    title="Multimodal Recipe Generator API",
+    title="Ragcipe API",
     description=(
         "A RAG-based multimodal recipe generator that combines image "
         "analysis (Gemini), recipe book retrieval (Supabase / pgvector), web search "
@@ -84,7 +84,7 @@ app.include_router(api_router)
 async def root():
     """Root redirect / info endpoint."""
     return {
-        "message": "Multimodal Recipe Generator API",
+        "message": "Ragcipe API",
         "docs": "/docs",
         "health": "/api/health",
     }

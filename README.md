@@ -1,8 +1,31 @@
-# Multimodal Recipe Generator
+# Ragcipe
 
-🌟 **Live Demo:** [https://ragcipe.vercel.app/](https://ragcipe.vercel.app/)
+[![Tests](https://github.com/Ayuga01/ragcipe/actions/workflows/tests.yml/badge.svg)](https://github.com/Ayuga01/ragcipe/actions/workflows/tests.yml)
 
-A full-stack recipe assistant with a FastAPI backend, LangGraph agent flow, Supabase vector retrieval, Gemini image ingredient detection, Tavily web fallback, and a Vite React frontend.
+Recipes from what you already have. Type your ingredients or take a photo, say what you can't eat, and get real recipes that use them.
+
+**Try it:** [ragcipe.vercel.app](https://ragcipe.vercel.app/)
+
+## What it does
+
+- Finds ingredients in a photo.
+- Searches 767 real recipes, and the web when too few of them fit.
+- Respects allergies, diet, religious rules, cuisine and cooking time with fixed rules, not only the AI's word.
+- Scales the amounts to the number of people.
+- Suggests swaps for what you don't have, and rewrites the method when you use one.
+- Answers questions about a recipe.
+- Saves recipes, with your swaps, for the browser you use.
+
+Allergy checks can miss things. Always read the label.
+
+## How it works
+
+```text
+photo ──> ingredients ──> recipe book search ──> (web search) ──> recipes ──> swaps
+          (Gemini)        (keywords + meaning)   (Tavily)         (Gemini)    (Gemini)
+```
+
+The backend is FastAPI with a LangGraph flow, and the frontend is React with Vite. Recipes and their embeddings are stored in Supabase. The time, servings, amounts and links come from the recipe book and plain code, and every recipe and swap is checked against the user's restrictions before it is shown.
 
 ## Project Layout
 
@@ -13,8 +36,11 @@ backend/
   import_recipes.py     builds the recipe book from the Wikibooks Cookbook
   pyproject.toml        uv project metadata
   uv.lock
+  tests/
 frontend/
   src/                  React app and components
+  tests/
+.github/workflows/      runs the tests on every pull request
 ```
 
 ## Backend Setup
@@ -81,6 +107,13 @@ http://localhost:5173
 ```
 
 The frontend uses Vite's `/api` proxy to talk to `http://localhost:8000`.
+
+Check and test it:
+
+```bash
+npm run lint
+npm test
+```
 
 ## Ingest Recipes
 
