@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     SUPABASE_URL: str = ""
     SUPABASE_KEY: str = ""
 
+    # --- Limits (see app/limits.py) ---
+    # For one visitor. A search costs about 3 US cents.
+    LIMIT_SEARCHES_PER_HOUR: int = 10
+    LIMIT_SEARCHES_PER_DAY: int = 30
+    LIMIT_PHOTOS_PER_HOUR: int = 20
+    LIMIT_CHATS_PER_HOUR: int = 30
+    # For everyone together.
+    SITE_SEARCHES_PER_DAY: int = 100
+    SITE_PHOTOS_PER_DAY: int = 300
+    SITE_CHATS_PER_DAY: int = 300
+
     # --- Admin ---
     # Recipe ingestion is disabled until this is set.
     ADMIN_TOKEN: str = ""

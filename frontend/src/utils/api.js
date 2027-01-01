@@ -4,7 +4,10 @@ async function parseResponse(response) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = payload.detail || payload.message || response.statusText;
-    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    const error = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    // Refused for asking too often: the message already explains everything.
+    error.isLimit = response.status === 429;
+    throw error;
   }
   return payload;
 }
@@ -25,17 +28,6 @@ export const api = {
         ingredients,
         dietary_profile: dietaryProfile,
         image_data: imageData,
-      }),
-    }).then(parseResponse),
-
-  suggestAlternatives: (recipe, availableIngredients, dietaryProfile) =>
-    fetch(`${API_BASE}/suggest-alternatives`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        recipe,
-        available_ingredients: availableIngredients,
-        dietary_profile: dietaryProfile,
       }),
     }).then(parseResponse),
 

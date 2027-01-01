@@ -19,7 +19,7 @@ export function usePhotoReader(onFound) {
       );
     } catch (err) {
       const reason = err instanceof TypeError ? "the server can't be reached." : err.message;
-      setPhoto({ src, status: 'failed', message: `The photo couldn't be read: ${reason}` });
+      setPhoto({ src, status: 'failed', message: err.isLimit ? err.message : `The photo couldn't be read: ${reason}` });
     }
   }, [onFound]);
 

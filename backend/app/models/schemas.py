@@ -4,9 +4,15 @@ Pydantic request / response schemas for the Recipe Generator API.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+from app.limits import MAX_PHOTO_CHARS
+
+# Everything here ends up in a paid prompt, so sizes are limited.
+Name = Annotated[str, AfterValidator(lambda text: text[:100])]
+Choices = Annotated[list[Name], Field(max_length=30)]
 
 
 # ---------------------------------------------------------------------------
@@ -21,7 +27,7 @@ class DietaryProfile(BaseModel):
         "pescatarian", "non-vegetarian", "flexitarian",
     ] = "non-vegetarian"
 
-    cuisines: list[str] = Field(default_factory=lambda: ["any"])
+    cuisines: Choices = Field(default_factory=lambda: ["any"])
 
     protein_preference: Literal[
         "high_protein", "moderate", "low_protein", "no_preference",
@@ -43,9 +49,9 @@ class DietaryProfile(BaseModel):
         "savory_only", "slightly_sweet", "moderate", "sweet", "dessert",
     ] = "moderate"
 
-    allergies: list[str] = Field(default_factory=lambda: ["none"])
-    intolerances: list[str] = Field(default_factory=lambda: ["none"])
-    religious_restrictions: list[str] = Field(default_factory=lambda: ["none"])
+    allergies: Choices = Field(default_factory=lambda: ["none"])
+    intolerances: Choices = Field(default_factory=lambda: ["none"])
+    religious_restrictions: Choices = Field(default_factory=lambda: ["none"])
 
     cooking_time: Literal[
         "under_15_min", "under_30_min", "under_60_min", "no_limit",
@@ -53,8 +59,8 @@ class DietaryProfile(BaseModel):
 
     skill_level: Literal["beginner", "intermediate", "advanced"] = "intermediate"
     serving_size: int = 2
-    disliked_ingredients: list[str] = Field(default_factory=list)
-    additional_notes: str = ""
+    disliked_ingredients: list[Name] = Field(default_factory=list, max_length=100)
+    additional_notes: str = Field(default="", max_length=500)
 
 
 # ---------------------------------------------------------------------------
@@ -63,7 +69,7 @@ class DietaryProfile(BaseModel):
 
 class DetectIngredientsRequest(BaseModel):
     """Image for ingredient detection as base64 or a data URL."""
-    image_data: str
+    image_data: str = Field(max_length=MAX_PHOTO_CHARS)
 
 
 class DetectIngredientsResponse(BaseModel):
@@ -78,9 +84,9 @@ class DetectIngredientsResponse(BaseModel):
 
 class GenerateRecipesRequest(BaseModel):
     """Input for the full recipe generation pipeline."""
-    ingredients: list[str] = Field(default_factory=list)
+    ingredients: list[Name] = Field(default_factory=list, max_length=40)
     dietary_profile: DietaryProfile = Field(default_factory=DietaryProfile)
-    image_data: str | None = None
+    image_data: str | None = Field(default=None, max_length=MAX_PHOTO_CHARS)
 
 
 class Recipe(BaseModel):
@@ -106,35 +112,28 @@ class GenerateRecipesResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Ingredient substitution
-# ---------------------------------------------------------------------------
-
-class SubstituteRequest(BaseModel):
-    """Request for ingredient substitution suggestions."""
-    recipe: Recipe
-    available_ingredients: list[str]
-    dietary_profile: DietaryProfile = Field(default_factory=DietaryProfile)
-
-
-class SubstituteResponse(BaseModel):
-    """A single substitution suggestion."""
-    original_ingredient: str
-    substitutions: list[dict]  # [{"name": str, "reason": str, "confidence": float}]
-
-
-# ---------------------------------------------------------------------------
 # Recipe Chat
 # ---------------------------------------------------------------------------
 
 class RecipeChatMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content: str
+    content: Annotated[str, AfterValidator(lambda text: text[:4000])]
+
+
+def _short_enough(recipe: Recipe) -> Recipe:
+    # Swaps and links are not part of the prompt.
+    if len(recipe.model_dump_json(exclude={"substitutions", "source_url"})) > 20_000:
+        raise ValueError("The recipe is too long to ask about.")
+    return recipe
 
 
 class RecipeChatRequest(BaseModel):
-    recipe: Recipe
-    question: str
-    chat_history: list[RecipeChatMessage] = Field(default_factory=list)
+    recipe: Annotated[Recipe, AfterValidator(_short_enough)]
+    question: str = Field(max_length=500)
+    # Older messages are left out, as the whole chat is paid for on every question.
+    chat_history: Annotated[
+        list[RecipeChatMessage], AfterValidator(lambda messages: messages[-10:])
+    ] = Field(default_factory=list)
     dietary_profile: DietaryProfile = Field(default_factory=DietaryProfile)
 
 

@@ -32,7 +32,7 @@ export default function RecipeChat({ recipe, profile, messages, setMessages }) {
       // Put the question back so it can be sent again.
       setMessages((all) => all.slice(0, -1));
       setText(question);
-      setError(`That question wasn't answered: ${err.message}`);
+      setError(err.isLimit ? err.message : `That question wasn't answered: ${err.message}`);
     } finally {
       setAsking(false);
     }
@@ -76,6 +76,7 @@ export default function RecipeChat({ recipe, profile, messages, setMessages }) {
             className="field"
             aria-label="Your question"
             placeholder="Your question"
+            maxLength={500}
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
