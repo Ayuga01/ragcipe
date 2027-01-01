@@ -1,3 +1,5 @@
+import { readSearch } from './progress';
+
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
 async function parseResponse(response) {
@@ -20,16 +22,17 @@ export const api = {
       body: JSON.stringify({ image_data: imageData }),
     }).then(parseResponse),
 
-  generateRecipes: (ingredients, dietaryProfile, imageData = null) =>
-    fetch(`${API_BASE}/generate-recipes`, {
+  /** Calls `onStep` with the name of each step as the server starts it. */
+  generateRecipes: async (ingredients, dietaryProfile, onStep) => {
+    const response = await fetch(`${API_BASE}/generate-recipes`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ingredients,
-        dietary_profile: dietaryProfile,
-        image_data: imageData,
-      }),
-    }).then(parseResponse),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify({ ingredients, dietary_profile: dietaryProfile }),
+    });
+    // A refused search is answered with ordinary JSON.
+    const reports = response.headers.get('content-type')?.includes('x-ndjson');
+    return reports ? readSearch(response, onStep) : parseResponse(response);
+  },
 
   recipeChat: (recipe, question, chatHistory, dietaryProfile) =>
     fetch(`${API_BASE}/recipe-chat`, {
