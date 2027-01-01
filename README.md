@@ -6,6 +6,8 @@ Recipes from what you already have. Type your ingredients or take a photo, say w
 
 **Try it:** [ragcipe.vercel.app](https://ragcipe.vercel.app/)
 
+[![The kitchen page: ingredients in a pan, a shelf of foods to add, and settings for diet, allergies, time and servings](docs/screenshots/kitchen.webp)](https://ragcipe.vercel.app/)
+
 ## What it does
 
 - Finds ingredients in a photo.
@@ -15,8 +17,24 @@ Recipes from what you already have. Type your ingredients or take a photo, say w
 - Suggests swaps for what you don't have, and rewrites the method when you use one.
 - Answers questions about a recipe.
 - Saves recipes, with your swaps, for the browser you use.
+- Links recipes to the page they came from.
 
 Allergy checks can miss things. Always read the label.
+
+## Screenshots
+
+| Watch the search work | Pick a recipe |
+| --- | --- |
+| ![The pan over flames while the page shows which step the search is on](docs/screenshots/progress.webp) | ![Recipe cards showing the time, servings and how many ingredients are missing](docs/screenshots/recipes.webp) |
+| **See what to get, and swap what you don't have** | **Cook with steps that match your swaps** |
+| ![A recipe with heavy cream swapped for half-and-half](docs/screenshots/recipe.webp) | ![The method, updated for the swap, next to a box for questions](docs/screenshots/method.webp) |
+
+It works on phones too:
+
+<p>
+  <img src="docs/screenshots/phone-kitchen.webp" width="260" alt="The kitchen page on a phone">
+  <img src="docs/screenshots/phone-recipe.webp" width="260" alt="A recipe on a phone">
+</p>
 
 ## How it works
 
@@ -41,6 +59,7 @@ frontend/
   src/                  React app and components
   tests/
 .github/workflows/      runs the tests on every pull request
+docs/screenshots/       the pictures in this file
 ```
 
 ## Backend Setup

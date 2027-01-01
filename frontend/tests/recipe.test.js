@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cookMinutes, recipeTitle, shoppingLines, stepSeconds, withSwaps } from '../src/utils/recipe.js';
+import { cookMinutes, recipeSite, recipeTitle, shoppingLines, stepSeconds, withSwaps } from '../src/utils/recipe.js';
 
 const RECIPE = {
   title: 'Peas and Kale',
@@ -49,6 +49,13 @@ test('a swap for a food without its own line is added', () => {
   const cooked = withSwaps(RECIPE, [swap], { amounts: ['200 g tempeh'], instructions: RECIPE.instructions });
   assert.equal(cooked.ingredients.at(-1), '200 g tempeh');
   assert.ok(!cooked.missing_ingredients.includes('smoked tofu'));
+});
+
+test('only web recipes with a safe address name their site', () => {
+  const site = (source_url, source = 'web') => recipeSite({ source, source_url });
+  assert.equal(site('https://www.seriouseats.com/fried-rice'), 'seriouseats.com');
+  assert.equal(site('https://en.wikibooks.org/wiki/Cookbook:Rice', 'recipe book'), undefined);
+  ['', undefined, 'not a link', 'javascript:alert(1)'].forEach((bad) => assert.equal(site(bad), undefined));
 });
 
 test('times and titles are read correctly', () => {
