@@ -138,15 +138,6 @@ _NOT_FOOD_RE = re.compile(
     re.IGNORECASE,
 )
 
-# In a chat answer, "avoid adding parmesan" and "wheat pasta conflicts with your
-# allergy" are warnings, not suggestions. "Avoid overcooking the shrimp" is not.
-_WARNED_RE = re.compile(
-    r"\b(?:avoid|skip|leave out|omit|steer clear of)\s+(?:(?:adding|using|eating)\s+)?"
-    r"(?!\w+ing\b)(?:(?!\b(?:and|then) (?:use|add|try|stir)\b|\bbut\b)[^,.;:!?\n])*"
-    r"|[^.!?\n]*\b(?:conflicts? with|(?:is|are)(?: not|n['’]t) (?:safe|suitable))\b",
-    re.IGNORECASE,
-)
-
 _DIETS: dict[str, set[str]] = {
     "vegan": {"meat", "fish", "shellfish", "dairy", "egg", "honey"},
     "vegetarian": {"meat", "fish", "shellfish", "egg"},
@@ -248,16 +239,6 @@ def mentions(text: str, profile: dict) -> list[str]:
     text = _NOT_FOOD_RE.sub(" ", text)
     words = [w for g in sorted(_banned_groups(profile)) for w in _found(text, g)]
     return [w for w in dict.fromkeys(words) if w not in _STEP_WORDS]
-
-
-def risky_advice(answer: str, recipe_ingredients: list[str], profile: dict) -> list[str]:
-    """Foods a chat answer seems to suggest although the user avoids them."""
-    words = mentions(_WARNED_RE.sub(" ", answer), profile)
-    if violations(recipe_ingredients, profile):
-        return words
-    # The recipe is safe, so its own "pasta" is the gluten-free one it lists.
-    listed = {word for i in recipe_ingredients for word in tokenise(i)}
-    return [w for w in words if w not in listed]
 
 
 def step_violations(steps: list[str], ingredients: list[str], profile: dict) -> list[str]:

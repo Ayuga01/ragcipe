@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
+from app.limits import BodyLimitMiddleware
 from app.services.vectorstore import get_vectorstore_service
 
 # ---------------------------------------------------------------------------
@@ -62,6 +63,8 @@ app = FastAPI(
 # CORS — allow Vite dev server
 # ---------------------------------------------------------------------------
 
+# Added first so that CORS wraps it and the browser can read its errors.
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
