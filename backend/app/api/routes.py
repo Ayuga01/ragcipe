@@ -20,6 +20,8 @@ from app.agents.nodes.image_analysis import image_analysis_node
 from app.config import settings
 from app.limits import limiter
 from app.models.schemas import (
+    AdaptMethodRequest,
+    AdaptMethodResponse,
     DetectIngredientsRequest,
     DetectIngredientsResponse,
     GenerateRecipesRequest,
@@ -31,6 +33,7 @@ from app.models.schemas import (
     SavedRecipeResponse,
     DeleteRecipeRequest,
 )
+from app.agents.nodes.method_adapter import adapt_method
 from app.agents.nodes.recipe_chat import recipe_chat_agent
 from app.services.ingestion import IngestionService
 from app.services.vectorstore import get_vectorstore_service
@@ -272,6 +275,24 @@ def recipe_chat(request: RecipeChatRequest, http_request: Request):
         raise HTTPException(status_code=500, detail=result["error"])
         
     return RecipeChatResponse(answer=result.get("answer", ""))
+
+
+# --------------------------------------------------------------------------
+# Method for swapped ingredients
+# --------------------------------------------------------------------------
+
+
+@router.post("/adapt-method", response_model=AdaptMethodResponse)
+def adapt_method_for_swaps(request: AdaptMethodRequest, http_request: Request):
+    """Rewrite a recipe's steps for the swaps the cook has chosen."""
+    limiter.charge("method", http_request)
+    try:
+        return adapt_method(request)
+    except Exception as exc:
+        logger.error("Adapting the method failed: %s", exc)
+        raise HTTPException(
+            status_code=502, detail="The method couldn't be updated for your swap."
+        ) from exc
 
 
 # --------------------------------------------------------------------------
