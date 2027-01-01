@@ -330,6 +330,7 @@ function Taste({ profile, setProfile }) {
         {ask('Diet', 'diet_type', DIETS, undefined, true)}
       </Panel>
       <Panel {...panel('allergies')}>
+        <p className="taste__note">Recipes, swaps and answers are checked against these, but mistakes can happen. Always read the label.</p>
         {ask('Allergies', 'allergies', ALLERGIES, 'none', true)}
       </Panel>
       <Panel {...panel('cuisine')}>

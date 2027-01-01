@@ -6,7 +6,7 @@ import { api } from '../utils/api';
 import { withTransition } from '../utils/motion';
 import { getSessionId } from '../utils/session';
 
-export default function SavedPage() {
+export default function SavedPage({ profile }) {
   const navigate = useNavigate();
   const [items, setItems] = useState(null);
   const [checks, setChecks] = useState({});
@@ -72,6 +72,7 @@ export default function SavedPage() {
       items={items}
       basePath="/saved"
       backLabel="Saved recipes"
+      profile={profile}
       checks={checks}
       setChecks={setChecks}
       head={<div className="page__head"><h1>Saved recipes</h1></div>}

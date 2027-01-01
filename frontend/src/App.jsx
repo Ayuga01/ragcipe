@@ -152,6 +152,7 @@ export default function App() {
               path="/recipes/:recipeId?"
               element={
                 <RecipesPage
+                  profile={profile}
                   recipes={recipes}
                   ingredients={ingredients}
                   checks={checks}
@@ -161,7 +162,7 @@ export default function App() {
                 />
               }
             />
-            <Route path="/saved/:recipeId?" element={<SavedPage />} />
+            <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

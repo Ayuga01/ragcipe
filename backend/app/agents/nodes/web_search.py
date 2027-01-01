@@ -1,6 +1,6 @@
 """
 Web search node — uses Tavily to find recipes on the internet,
-then structures the results with the configured OpenAI chat model.
+then structures the results with the configured Gemini model.
 """
 
 from __future__ import annotations
@@ -120,7 +120,8 @@ def web_search_node(state: RecipeGraphState) -> dict:
                     content=f"Structure these web results into recipes:\n\n{results_text}"
                 ),
             ],
-            temperature=0.2,
+            fast=True,
+            as_json=True,
         )
 
         web_recipes = parse_json_list(reply)

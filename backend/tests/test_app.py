@@ -11,13 +11,19 @@ from langchain_core.messages import AIMessage
 
 import import_recipes
 from app.agents import llm
-from app.agents.nodes import image_analysis, recipe_generator, recipe_retrieval
+from app.agents.nodes import (
+    image_analysis,
+    recipe_chat,
+    recipe_generator,
+    recipe_retrieval,
+    substitute_agent,
+)
 from app.agents.nodes.recipe_retrieval import _build_metadata_filter
 from app.api import routes
 from app.config import settings
-from app.dietary import violations
+from app.dietary import risky_advice, step_violations, violations
 from app.main import app
-from app.models.schemas import DietaryProfile
+from app.models.schemas import DietaryProfile, RecipeChatRequest
 from app.services.ingestion import recipes_to_documents
 from app.services.vectorstore import HybridRetriever, VectorStoreService
 
@@ -62,8 +68,105 @@ class DietaryTests(unittest.TestCase):
             ("bacon", {"religious_restrictions": ["halal"]}, True),
             ("fresh cilantro", {"disliked_ingredients": ["cilantro"]}, True),
             ("2 chicken breasts", DietaryProfile().model_dump(), False),
+            # Lactose-free milk is still milk.
+            ("lactose-free milk", {"allergies": ["dairy"]}, True),
+            ("8 oz crab meat", {"diet_type": "pescatarian"}, False),
+            ("lactose-free milk", {"diet_type": "vegan"}, True),
+            ("butter or dairy-free margarine", {"allergies": ["dairy"]}, True),
+            ("dairy-free bread with butter", {"allergies": ["dairy"]}, True),
+            ("vegetarian parmesan", {"diet_type": "vegan"}, True),
+            ("vegetarian sausage", {"diet_type": "vegetarian"}, False),
+            ("imitation crab", {"allergies": ["shellfish"]}, True),
+            ("imitation crab", {"allergies": ["fish"]}, True),
+            # Egg substitute is usually made from egg whites; egg replacer is not.
+            ("1/4 cup egg substitute", {"allergies": ["eggs"]}, True),
+            ("1 tbsp egg replacer", {"allergies": ["eggs"]}, False),
+            ("1 flax egg", {"allergies": ["eggs"]}, False),
+            ("2 eggs or egg replacer", {"allergies": ["eggs"]}, True),
+            ("nut-free and dairy-free pesto", {"allergies": ["nuts"]}, False),
+            ("dairy-free pesto", {"allergies": ["nuts"]}, True),
+            ("oat-based cooking cream", {"allergies": ["dairy"]}, False),
+            ("1 cup oat cream", {"allergies": ["dairy"]}, False),
+            ("coconut whipped cream", {"diet_type": "vegan"}, False),
+            ("cashew cream", {"allergies": ["nuts"]}, True),
+            ("rice, milk and sugar", {"allergies": ["dairy"]}, True),
+            ("vanilla ice cream", {"allergies": ["dairy"]}, True),
+            # Allergens the name doesn't give away.
+            ("1 tbsp oyster sauce", {"allergies": ["soy"]}, True),
+            ("1 tbsp oyster sauce", {"allergies": ["gluten"]}, True),
+            ("2 tbsp pesto", {"allergies": ["dairy"]}, True),
+            ("hollandaise", {"allergies": ["eggs"]}, True),
+            ("4 tbsp custard powder", {"allergies": ["eggs"]}, False),
+            ("200 g oyster mushrooms", {"allergies": ["soy"]}, False),
+            ("1 romano bean", {"allergies": ["dairy"]}, False),
+            ("mushrooms (replacing onions)", {"disliked_ingredients": ["onion"]}, False),
+            ("chicken, in place of the shrimp", {"allergies": ["shellfish"]}, False),
+            ("instead of cream use milk", {"allergies": ["dairy"]}, True),
         ]:
             self.check(ingredient, profile, bad)
+
+    def test_steps_are_checked(self):
+        dairy, gluten = {"allergies": ["dairy"]}, {"allergies": ["gluten"]}
+        for step, ingredients, profile, bad in [
+            ("Butter a baking dish.", ["4 eggs"], dairy, True),
+            ("Melt the butter.", ["1 tbsp vegan butter"], dairy, False),
+            ("Cream the sugar and oil together.", ["1 cup sugar"], dairy, False),
+            ("Use oil instead of butter.", ["1 tbsp oil"], dairy, False),
+            ("Roll into balls and place on a cookie sheet.", ["1 cup oats"], gluten, False),
+            ("Cut in the oil with two butter knives.", ["1 tbsp oil"], dairy, False),
+            ("Dust with flour.", ["1 cup oats"], gluten, True),
+        ]:
+            with self.subTest(step=step):
+                self.assertEqual(bool(step_violations([step], ingredients, profile)), bad)
+
+    def test_unsafe_and_pointless_swaps_are_dropped(self):
+        reply = json.dumps([
+            {"original": "milk", "substitute": "water with a touch of butter"},
+            {"original": "milk", "substitute": "oat milk"},
+            {"original": "1 tsp salt", "substitute": "Salt"},
+            {"original": "basil", "substitute": ""},
+        ])
+        with patch.object(substitute_agent, "ask", return_value=reply) as ask:
+            result = substitute_agent.substitute_agent_node({
+                "missing_ingredients": ["milk", "1 tsp salt"],
+                "user_ingredients": ["egg"],
+                "dietary_profile": {"intolerances": ["lactose"]},
+            })
+        self.assertEqual([s["substitute"] for s in result["substitutions"]], ["oat milk"])
+        self.assertIn("lactose", ask.call_args[0][0][1].content)
+
+    def test_chat_knows_the_profile_and_checks_the_answer(self):
+        def chat(answer, profile):
+            request = RecipeChatRequest(
+                recipe=routes._to_recipe(RECIPE), question="?", dietary_profile=profile
+            )
+            with patch.object(recipe_chat, "ask", return_value=answer) as ask:
+                return recipe_chat.recipe_chat_agent(request)["answer"], ask.call_args[0][0][0].content
+
+        answer, prompt = chat("Finish with butter.", {"allergies": ["dairy"]})
+        self.assertIn("allergic to dairy", prompt)
+        self.assertIn("mentions butter", answer)
+        self.assertEqual(chat("Use oil instead of butter.", {"allergies": ["dairy"]})[0],
+                         "Use oil instead of butter.")
+        self.assertEqual(chat("Finish with butter.", {})[0], "Finish with butter.")
+
+    def test_chat_warnings_are_not_mistaken_for_suggestions(self):
+        profile = {"allergies": ["dairy", "gluten", "shellfish"]}
+        for answer, risky in [
+            ("You should avoid adding parmesan to this.", []),
+            ("Regular wheat pasta contains gluten, which conflicts with your allergy.", []),
+            ("Butter is not safe for you.", []),
+            ("Cook the pasta for longer.", []),  # the recipe lists gluten-free pasta
+            ("Avoid cream, and stir in butter.", ["butter"]),
+            ("Avoid cream and use butter.", ["butter"]),
+            ("Avoid overcooking the shrimp.", ["shrimp"]),
+            ("You are allergic to dairy. A little butter is fine.", ["butter"]),
+            ("Don't forget the butter.", ["butter"]),
+        ]:
+            with self.subTest(answer=answer):
+                self.assertEqual(risky_advice(answer, ["200 g gluten-free pasta"], profile), risky)
+        # If the recipe itself is unsafe, its ingredients are still pointed out.
+        self.assertEqual(risky_advice("Melt the butter.", ["butter"], profile), ["butter"])
 
     def test_generator_drops_conflicting_recipes(self):
         reply = json.dumps([RECIPE, {**RECIPE, "title": "Satay", "ingredients": ["peanuts"]}])
@@ -189,24 +292,26 @@ class ImportTests(unittest.TestCase):
 
 
 class ModelTests(unittest.TestCase):
-    def test_falls_back_to_gemini(self):
-        gemini = MagicMock()
-        gemini.invoke.return_value = AIMessage(content=[{"type": "text", "text": " hi "}])
-        openai = MagicMock()
-        openai.invoke.side_effect = RuntimeError("no credit")
-        with patch.object(settings, "OPENAI_API_KEY", "a"), patch.object(
-            settings, "GOOGLE_API_KEY", "b"
-        ), patch.object(llm, "ChatOpenAI", return_value=openai), patch.object(
-            llm, "ChatGoogleGenerativeAI", return_value=gemini
-        ):
-            self.assertEqual(llm.ask([], 0), "hi")
+    def test_backup_model_answers_when_the_first_fails(self):
+        for fast, first in ((False, settings.GEMINI_MAIN_MODEL), (True, settings.GEMINI_FAST_MODEL)):
+            busy, backup = MagicMock(), MagicMock()
+            busy.invoke.side_effect = RuntimeError("busy")
+            backup.invoke.return_value = AIMessage(content=[{"type": "text", "text": " hi "}])
+            with patch.object(settings, "GOOGLE_API_KEY", "b"), patch.object(
+                llm, "ChatGoogleGenerativeAI", side_effect=[busy, backup]
+            ) as model:
+                self.assertEqual(llm.ask([], fast=fast), "hi")
+            used = [call.kwargs["model"] for call in model.call_args_list]
+            self.assertEqual(used, [first, settings.GEMINI_BACKUP_MODEL])
 
     def test_image_node_accepts_content_blocks(self):
         model = MagicMock()
         model.invoke.return_value = AIMessage(content=[
             {"type": "text", "text": '```json\n[{"name": "Tomato", "confidence": 0.9}]\n```'}
         ])
-        with patch.object(image_analysis, "ChatGoogleGenerativeAI", return_value=model):
+        with patch.object(settings, "GOOGLE_API_KEY", "b"), patch.object(
+            llm, "ChatGoogleGenerativeAI", return_value=model
+        ):
             result = image_analysis.image_analysis_node({"image_data": "abc"})
         self.assertEqual(result["detected_ingredients"], ["tomato"])
 

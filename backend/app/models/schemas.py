@@ -135,6 +135,7 @@ class RecipeChatRequest(BaseModel):
     recipe: Recipe
     question: str
     chat_history: list[RecipeChatMessage] = Field(default_factory=list)
+    dietary_profile: DietaryProfile = Field(default_factory=DietaryProfile)
 
 
 class RecipeChatResponse(BaseModel):

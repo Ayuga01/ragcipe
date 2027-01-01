@@ -7,7 +7,7 @@ const Markdown = lazy(loadMarkdown);
 
 const SUGGESTIONS = ['Can I make this ahead?', 'How do I store leftovers?', 'How do I make it milder?'];
 
-export default function RecipeChat({ recipe, messages, setMessages }) {
+export default function RecipeChat({ recipe, profile, messages, setMessages }) {
   const [text, setText] = useState('');
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +26,7 @@ export default function RecipeChat({ recipe, messages, setMessages }) {
     setMessages((all) => [...all, { role: 'user', content: question }]);
     loadMarkdown();
     try {
-      const { answer } = await api.recipeChat(recipe, question, messages);
+      const { answer } = await api.recipeChat(recipe, question, messages, profile);
       setMessages((all) => [...all, { role: 'assistant', content: answer }]);
     } catch (err) {
       // Put the question back so it can be sent again.

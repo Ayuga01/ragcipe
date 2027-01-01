@@ -262,7 +262,7 @@ def classify(batch: list[dict]) -> dict[int, dict]:
     )
     for attempt in range(4):
         try:
-            reply = ask([SystemMessage(content=PROMPT), HumanMessage(content=listing)], 0)
+            reply = ask([SystemMessage(content=PROMPT), HumanMessage(content=listing)], fast=True, as_json=True)
             tags = {t["i"]: t for t in parse_json_list(reply) if isinstance(t.get("i"), int)}
             if all(i in tags for i in range(len(batch))):
                 return tags
