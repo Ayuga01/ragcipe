@@ -1,1 +1,1 @@
-# Multimodal Recipe Generator Backend
+# Ragcipe backend

@@ -59,6 +59,38 @@ export function shoppingLines(recipe) {
   return lines;
 }
 
+/**
+ * The recipe as it is cooked with swaps. `swaps` is [{ ingredient, substitute }],
+ * and `method` the rewritten { amounts, instructions }, or nothing if the steps
+ * could not be rewritten.
+ */
+export function withSwaps(recipe, swaps, method) {
+  if (!swaps.length) return recipe;
+  const texts = new Map(
+    swaps.map(({ ingredient, substitute }, index) => [ingredient, method?.amounts[index] || substitute]),
+  );
+  // A needed food that matched no ingredient line has a line of its own.
+  const unlisted = swaps.filter(({ ingredient }) => !recipe.ingredients.includes(ingredient));
+  return {
+    ...recipe,
+    ingredients: [
+      ...recipe.ingredients.map((text) => texts.get(text) || text),
+      ...unlisted.map(({ ingredient }) => texts.get(ingredient)),
+    ],
+    instructions: method?.instructions || recipe.instructions,
+    // Otherwise the old food would be listed again as something to buy.
+    missing_ingredients: shoppingLines(recipe)
+      .filter((line) => line.need && !texts.has(line.text))
+      .map((line) => line.text),
+    substitutions: [],
+    note: [
+      recipe.note,
+      `${method ? 'Swapped' : 'The steps still name the original foods. Use'}: ${
+        swaps.map(({ ingredient, substitute }) => `${substitute} in place of ${ingredient}`).join('; ')}.`,
+    ].filter(Boolean).join(' '),
+  };
+}
+
 /** Repair titles such as "Rosie'S Pesto" from the recipe data. */
 export const recipeTitle = (recipe) => recipe.title.replace(/(['’])S\b/g, '$1s').replaceAll("'", '’');
 

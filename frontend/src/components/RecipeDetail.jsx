@@ -5,7 +5,7 @@ import Plate from './Plate';
 import RecipeChat from './RecipeChat';
 import { useSwappedMethod } from '../hooks/useSwappedMethod';
 import { foodLook, recipeTint } from '../utils/foods';
-import { recipeFacts, recipeOrigin, recipeTitle, shoppingLines } from '../utils/recipe';
+import { recipeFacts, recipeOrigin, recipeTitle, shoppingLines, withSwaps } from '../utils/recipe';
 import './RecipeDetail.css';
 
 function Ingredient({ line, value, swappedText, onChange }) {
@@ -69,9 +69,10 @@ function SwapNote({ swaps, method }) {
 /**
  * One recipe. `checks` maps an ingredient line to true, false or the name of
  * its swap; lines without an entry start ticked only if the cook has them.
+ * `renderAction` gets the recipe with the swaps in use.
  */
 export default function RecipeDetail({
-  id, recipe, basePath, backLabel, action, checks = {}, setCheck, showMissing = false, profile, chat, setChat,
+  id, recipe, basePath, backLabel, renderAction, checks = {}, setCheck, showMissing = false, profile, chat, setChat,
 }) {
   const shopping = shoppingLines(recipe);
   const order = showMissing ? [...shopping].sort((a, b) => b.need - a.need) : shopping;
@@ -90,13 +91,7 @@ export default function RecipeDetail({
   const swapTexts = new Map(
     swaps.map((swap, index) => [swap.ingredient, method.result?.amounts[index] || swap.substitute]),
   );
-  const cooking = swaps.length
-    ? {
-        ...recipe,
-        ingredients: recipe.ingredients.map((text) => swapTexts.get(text) || text),
-        instructions: method.result?.instructions || recipe.instructions,
-      }
-    : recipe;
+  const cooking = withSwaps(recipe, swaps, method.result);
 
   return (
     <article className="recipe wrap">
@@ -117,7 +112,7 @@ export default function RecipeDetail({
               {' '}under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
             </p>
           ) : null}
-          <div className="recipe__action">{action}</div>
+          <div className="recipe__action">{renderAction({ recipe: cooking, swaps, waiting: method.waiting })}</div>
         </div>
       </header>
 
