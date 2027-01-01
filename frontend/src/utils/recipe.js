@@ -91,6 +91,13 @@ export function withSwaps(recipe, swaps, method) {
   };
 }
 
+/** The site a web recipe was found on, such as "seriouseats.com", or nothing if it has no safe link. */
+export function recipeSite(recipe) {
+  if (recipe.source !== 'web' || !URL.canParse(recipe.source_url)) return undefined;
+  const { protocol, hostname } = new URL(recipe.source_url);
+  return ['https:', 'http:'].includes(protocol) ? hostname.replace(/^www\./, '') : undefined;
+}
+
 /** Repair titles such as "Rosie'S Pesto" from the recipe data. */
 export const recipeTitle = (recipe) => recipe.title.replace(/(['’])S\b/g, '$1s').replaceAll("'", '’');
 
