@@ -1,0 +1,208 @@
+.pantry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pantry__form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.pantry__photo-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.pantry__photo-actions .button {
+  gap: 0.375rem;
+  padding-inline: 0.25rem;
+  white-space: nowrap;
+}
+
+/* Photo: large while it is being read, then a small note */
+.photo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem;
+  border-radius: 1rem;
+  background: var(--cloth);
+  scroll-margin-block: 1rem 7rem;
+}
+
+.photo p {
+  flex: 1;
+  min-width: 7rem;
+  line-height: 1.3;
+}
+
+.photo__frame {
+  position: relative;
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  overflow: hidden;
+  border: 3px solid var(--enamel);
+  border-radius: 0.75rem;
+  box-shadow: 0 0 0 2px var(--cobalt);
+  transition: width 0.45s cubic-bezier(0.3, 1, 0.3, 1), height 0.45s cubic-bezier(0.3, 1, 0.3, 1);
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo[data-status='reading'] .photo__frame {
+  width: 100%;
+  height: 12rem;
+}
+
+.photo[data-status='reading'] .photo__frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 62%, rgb(255 211 79 / 0.65) 97%, #fff 97%);
+  animation: read-photo 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes read-photo {
+  from {
+    translate: 0 -98%;
+  }
+
+  to {
+    translate: 0 0;
+  }
+}
+
+/* Shelf: four rows that share the height left in the tray */
+.shelf {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.shelf__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  margin-inline: -0.25rem;
+}
+
+.shelf__tabs button {
+  flex: none;
+  min-height: 2.5rem;
+  padding-inline: 0.625rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.shelf__tabs button:hover {
+  color: var(--ink);
+}
+
+.shelf__tabs button[aria-pressed='true'] {
+  background: var(--butter);
+  color: var(--ink);
+}
+
+.shelf__tabs :focus-visible {
+  outline-offset: -3px;
+}
+
+.shelf__foods {
+  display: grid;
+  flex: 1;
+  grid-template-rows: repeat(4, minmax(5.25rem, 1fr));
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 0.375rem;
+  min-height: 0;
+  margin: 0.25rem -0.375rem -0.375rem;
+  padding: 0.25rem 0.375rem 0.375rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cobalt) transparent;
+}
+
+.shelf__foods li {
+  animation: shelve 0.32s calc(var(--order) * 18ms) cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+
+@keyframes shelve {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+.shelf__foods button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.5rem 0 0.375rem;
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  background: var(--cloth);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.shelf__foods svg:first-child {
+  flex: 0 1 4.25rem;
+  width: 80%;
+  min-height: 2.5rem;
+  transition: translate 0.2s cubic-bezier(0.2, 1.8, 0.4, 1), opacity 0.2s, filter 0.2s;
+}
+
+.shelf__foods span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.shelf__foods button:hover {
+  border-color: var(--cobalt);
+  background: var(--enamel);
+}
+
+.shelf__foods button:hover svg:first-child {
+  translate: 0 -0.25rem;
+}
+
+.shelf__foods button:active svg:first-child {
+  translate: 0 0.125rem;
+}
+
+.shelf__foods button[aria-pressed='true'] {
+  background: var(--leaf-pale);
+  color: var(--leaf);
+}
+
+.shelf__foods button[aria-pressed='true'] svg:first-child {
+  opacity: 0.35;
+}
+
+.shelf__check {
+  position: absolute;
+  inset: 0 0 1.25rem;
+  margin: auto;
+  color: var(--leaf);
+  scale: 1.5;
+}
