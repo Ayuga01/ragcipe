@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import Pan from '../components/Pan';
 import Pantry from '../components/Pantry';
+import SearchProgress from '../components/SearchProgress';
 import Taste from '../components/Taste';
 import { usePhotoReader } from '../hooks/usePhotoReader';
 import { prefersStill } from '../utils/motion';
@@ -8,7 +9,6 @@ import { describeSearch } from '../utils/profile';
 import './KitchenPage.css';
 
 const CameraDialog = lazy(() => import('../components/CameraDialog'));
-const SLOW_AFTER_MS = 35_000;
 const UNDO_MS = 6_000;
 
 const middleOf = (element) => {
@@ -17,20 +17,8 @@ const middleOf = (element) => {
 };
 const isFileDrag = (event) => event.dataTransfer.types.includes('Files');
 
-/** Says what the pan is doing, and how long a slow search may take. */
-function Cooking() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return slow
-    ? 'Still going. The server sleeps when nobody is using it and can take two minutes to wake up.'
-    : 'Checking the recipe book and the web. This usually takes about 20 seconds.';
-}
-
 export default function KitchenPage({
-  ingredients, addIngredients, removeIngredient, clearIngredients, profile, setProfile, onFind, finding, error,
+  ingredients, addIngredients, removeIngredient, clearIngredients, profile, setProfile, onFind, finding, steps, error,
 }) {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -138,20 +126,24 @@ export default function KitchenPage({
         </div>
       </div>
 
-      <div className="order" data-finding={finding || undefined}>
-        <p role={error ? 'alert' : 'status'} className={error && !finding ? 'error' : undefined}>
-          {finding ? <Cooking /> : error || (
-            ingredients.length ? describeSearch(ingredients.length, profile) : 'Add an ingredient to start.'
-          )}
-        </p>
-        <button
-          type="button"
-          className="button order__button"
-          disabled={!ingredients.length || finding}
-          onClick={onFind}
-        >
-          {finding ? 'Finding recipes…' : 'Find recipes'}
-        </button>
+      <div className="order">
+        {finding ? <SearchProgress started={steps} servings={profile.serving_size} /> : (
+          <>
+            <p role={error ? 'alert' : 'status'} className={error ? 'error' : undefined}>
+              {error || (
+                ingredients.length ? describeSearch(ingredients.length, profile) : 'Add an ingredient to start.'
+              )}
+            </p>
+            <button
+              type="button"
+              className="button order__button"
+              disabled={!ingredients.length}
+              onClick={onFind}
+            >
+              Find recipes
+            </button>
+          </>
+        )}
       </div>
 
       <Pantry

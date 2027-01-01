@@ -18,6 +18,7 @@ Flow:
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -108,6 +109,14 @@ def build_recipe_graph() -> StateGraph:
     return graph.compile()
 
 
+# What the steps worth telling the user about are called outside the graph.
+_STEPS = {
+    "recipe_retrieval": "book",
+    "web_search": "web",
+    "recipe_generator": "choose",
+    "substitute_agent": "swaps",
+}
+
 # Compiled graph singleton
 recipe_graph = build_recipe_graph()
 
@@ -121,6 +130,7 @@ async def run_recipe_graph(
     ingredients: list[str],
     dietary_profile: DietaryProfile | dict | None = None,
     image_data: str | None = None,
+    on_step: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """High-level helper to invoke the recipe graph.
 
@@ -128,6 +138,7 @@ async def run_recipe_graph(
         ingredients: User-provided ingredient list.
         dietary_profile: Dietary preferences (Pydantic model or dict).
         image_data: Optional base64-encoded image.
+        on_step: Called with "book", "web", "choose" or "swaps" as each starts.
 
     Returns:
         The final graph state dict.
@@ -155,5 +166,13 @@ async def run_recipe_graph(
     }
 
     logger.info("Running recipe graph with %d ingredients.", len(ingredients))
-    result = await recipe_graph.ainvoke(initial_state)
+    result = initial_state
+    async for mode, event in recipe_graph.astream(
+        initial_state, stream_mode=["tasks", "values"]
+    ):
+        if mode == "values":
+            result = event
+        elif on_step and "input" in event and event["name"] in _STEPS:
+            # Only the event for a step starting carries its input.
+            on_step(_STEPS[event["name"]])
     return result
