@@ -43,10 +43,12 @@ class Settings(BaseSettings):
     LIMIT_SEARCHES_PER_DAY: int = 30
     LIMIT_PHOTOS_PER_HOUR: int = 20
     LIMIT_CHATS_PER_HOUR: int = 30
+    LIMIT_METHODS_PER_HOUR: int = 40  # steps rewritten for a swap
     # For everyone together.
     SITE_SEARCHES_PER_DAY: int = 100
     SITE_PHOTOS_PER_DAY: int = 300
     SITE_CHATS_PER_DAY: int = 300
+    SITE_METHODS_PER_DAY: int = 300
 
     # --- Admin ---
     # Recipe ingestion is disabled until this is set.

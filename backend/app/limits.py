@@ -29,11 +29,13 @@ _PERSON_MESSAGE = {
     "search": "You've searched a lot. Try again in {wait}.",
     "photo": "You've sent a lot of photos. Try again in {wait}.",
     "chat": "You've asked a lot of questions. Try again in {wait}.",
+    "method": "You've used a lot of swaps. Try again in {wait}.",
 }
 _SITE_MESSAGE = {
     "search": "Ragcipe has reached its daily limit for recipe searches. Try again in {wait}.",
     "photo": "Ragcipe has reached its daily limit for photos. Try again in {wait}, or type your food.",
     "chat": "Ragcipe has reached its daily limit for questions. Try again in {wait}.",
+    "method": "Ragcipe has reached its daily limit for swaps. Try again in {wait}.",
 }
 
 
@@ -47,6 +49,7 @@ def _rules(action: str, person: str) -> list[tuple[tuple, int, int, str]]:
         ),
         "photo": (settings.LIMIT_PHOTOS_PER_HOUR, None, settings.SITE_PHOTOS_PER_DAY),
         "chat": (settings.LIMIT_CHATS_PER_HOUR, None, settings.SITE_CHATS_PER_DAY),
+        "method": (settings.LIMIT_METHODS_PER_HOUR, None, settings.SITE_METHODS_PER_DAY),
     }[action]
     rules = [((action, person, _HOUR), per_hour, _HOUR, _PERSON_MESSAGE[action])]
     if per_day is not None:
