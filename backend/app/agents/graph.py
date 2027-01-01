@@ -8,8 +8,8 @@ Flow:
       └─ (no image)  → input_parser
     input_parser → recipe_retrieval
     recipe_retrieval
-      ├─ (< 3 recipes) → web_search → recipe_generator
-      └─ (≥ 3 recipes) → recipe_generator
+      ├─ (< 2 recipes, or < 2 cuisine matches) → web_search → recipe_generator
+      └─ (enough matches)                      → recipe_generator
     recipe_generator
       ├─ (has missing ingredients) → substitute_agent → END
       └─ (no missing)             → END
@@ -28,6 +28,7 @@ from app.agents.nodes.recipe_generator import recipe_generator_node
 from app.agents.nodes.recipe_retrieval import recipe_retrieval_node
 from app.agents.nodes.substitute_agent import substitute_agent_node
 from app.agents.nodes.web_search import web_search_node
+from app.dietary import cuisine_key, target_cuisines
 from app.models.schemas import DietaryProfile
 from app.models.state import RecipeGraphState
 
@@ -56,12 +57,11 @@ def _route_after_retrieval(state: RecipeGraphState) -> str:
         return "web_search"
 
     # Check whether the results actually match the user's cuisine request
-    cuisines = profile.get("cuisines", ["any"])
-    if cuisines and cuisines != ["any"]:
-        target_cuisines = {c.lower() for c in cuisines}
+    cuisines = target_cuisines(profile)
+    if cuisines:
         matching = sum(
             1 for r in retrieved
-            if r.get("metadata", {}).get("cuisine", "").lower() in target_cuisines
+            if cuisine_key(r.get("metadata", {}).get("cuisine")) in cuisines
         )
         if matching < 2:
             return "web_search"

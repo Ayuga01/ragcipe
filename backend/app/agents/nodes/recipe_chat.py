@@ -9,9 +9,8 @@ import logging
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
-from langchain_openai import ChatOpenAI
 
-from app.config import settings
+from app.agents.llm import ask
 from app.models.schemas import RecipeChatRequest
 
 logger = logging.getLogger(__name__)
@@ -74,13 +73,7 @@ def recipe_chat_agent(request: RecipeChatRequest) -> dict[str, Any]:
     messages.append(HumanMessage(content=request.question))
 
     try:
-        llm = ChatOpenAI(
-            model=settings.OPENAI_MODEL,
-            api_key=settings.OPENAI_API_KEY,
-            temperature=0.7,
-        )
-        response = llm.invoke(messages)
-        return {"answer": response.content}
+        return {"answer": ask(messages, temperature=0.7)}
     except Exception as exc:
         logger.error("Recipe chat failed: %s", exc, exc_info=True)
         return {"error": f"Recipe chat failed: {exc}"}

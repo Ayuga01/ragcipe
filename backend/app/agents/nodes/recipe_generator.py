@@ -14,9 +14,10 @@ import json
 import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 
-from app.config import settings
+from app.agents.llm import ask, parse_json_list
+from app.dietary import cuisine_key, target_cuisines, violations
+from app.ingredients import is_available
 from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
@@ -79,22 +80,14 @@ def _filter_by_cuisine(
     "Classic French", "Korean BBQ", or "Mexican-inspired" still match
     the user's selection of "french", "korean", or "mexican".
     """
-    cuisines = profile.get("cuisines", ["any"])
-    if not cuisines or cuisines == ["any"]:
+    allowed = target_cuisines(profile)
+    if not allowed:
         return recipes
-
-    allowed = [c.lower().strip() for c in cuisines]
 
     kept: list[dict] = []
     for recipe in recipes:
-        recipe_cuisine = (recipe.get("cuisine") or "").lower().strip()
-        # Match if ANY allowed cuisine appears as a substring of the
-        # recipe cuisine, or vice versa.
-        match = any(
-            a in recipe_cuisine or recipe_cuisine in a
-            for a in allowed
-        )
-        if match:
+        recipe_cuisine = cuisine_key(recipe.get("cuisine"))
+        if any(a in recipe_cuisine for a in allowed):
             kept.append(recipe)
         else:
             logger.info(
@@ -104,6 +97,22 @@ def _filter_by_cuisine(
                 allowed,
             )
 
+    return kept
+
+
+def _filter_by_diet(recipes: list[dict], profile: dict) -> list[dict]:
+    """Drop recipes whose ingredients conflict with the dietary profile."""
+    kept: list[dict] = []
+    for recipe in recipes:
+        problems = violations(
+            [str(i) for i in recipe.get("ingredients") or []], profile
+        )
+        if problems:
+            logger.warning(
+                "Dropped recipe '%s': %s", recipe.get("title", "?"), "; ".join(problems)
+            )
+        else:
+            kept.append(recipe)
     return kept
 
 
@@ -121,8 +130,8 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
     context_parts.append(f"Dietary profile: {json.dumps(profile, indent=2)}")
 
     # Explicitly remind the LLM about cuisine restriction
-    cuisines = profile.get("cuisines", ["any"])
-    if cuisines and cuisines != ["any"]:
+    cuisines = sorted(target_cuisines(profile))
+    if cuisines:
         context_parts.append(
             f"⚠️ IMPORTANT: The user ONLY wants recipes from these cuisines: "
             f"{', '.join(cuisines)}. Do NOT include recipes from any other cuisine."
@@ -144,47 +153,34 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
         return {
             "final_recipes": [],
             "missing_ingredients": [],
-            "error": "No related recipes found in the database or via web search.",
             "messages": [HumanMessage(content="No related recipes found.")],
         }
 
     try:
-        llm = ChatOpenAI(
-            model=settings.OPENAI_MODEL,
-            api_key=settings.OPENAI_API_KEY,
-            temperature=0.7,
-        )
-
-        response = llm.invoke(
+        reply = ask(
             [
                 SystemMessage(content=_SYSTEM_PROMPT),
                 HumanMessage(content="\n\n".join(context_parts)),
-            ]
+            ],
+            temperature=0.7,
         )
 
-        raw_text = response.content.strip()
-        if "```" in raw_text:
-            raw_text = raw_text.split("```")[1]
-            if raw_text.startswith("json"):
-                raw_text = raw_text[4:]
-            raw_text = raw_text.strip()
-
-        final_recipes: list[dict] = json.loads(raw_text)
+        final_recipes = parse_json_list(reply)
 
         # ── Hard post-generation cuisine filter ──
         final_recipes = _filter_by_cuisine(final_recipes, profile)
+        final_recipes = _filter_by_diet(final_recipes, profile)
 
         # Collect all missing ingredients across recipes
         all_missing: list[str] = []
-        available_set = {ing.lower().strip() for ing in ingredients}
         for recipe in final_recipes:
-            recipe_missing = recipe.get("missing_ingredients", [])
+            recipe_missing = recipe.get("missing_ingredients") or []
             if not recipe_missing:
                 # Auto-detect missing ingredients
                 recipe_missing = [
                     ing
                     for ing in recipe.get("ingredients", [])
-                    if not any(avail in ing.lower() for avail in available_set)
+                    if not is_available(ing, ingredients)
                 ]
                 recipe["missing_ingredients"] = recipe_missing
             all_missing.extend(recipe_missing)

@@ -17,6 +17,7 @@ from langchain_community.document_loaders import PyPDFLoader, TextLoader
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from app.dietary import cuisine_key
 from app.services.vectorstore import get_vectorstore_service
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,21 @@ _splitter = RecursiveCharacterTextSplitter(
     chunk_overlap=200,
     separators=_RECIPE_SEPARATORS,
 )
+
+
+def recipes_to_documents(recipes: list[dict]) -> list[Document]:
+    """Turn recipe dicts into documents, one per recipe.
+
+    Recipes are not split: a fragment without its ingredient list cannot be
+    matched against what the user has.
+    """
+    return [
+        Document(
+            page_content=IngestionService._recipe_dict_to_text(recipe),
+            metadata=IngestionService._extract_metadata(recipe),
+        )
+        for recipe in recipes
+    ]
 
 
 class IngestionService:
@@ -99,14 +115,8 @@ class IngestionService:
         if isinstance(data, dict):
             data = [data]
 
-        documents: list[Document] = []
-        for recipe in data:
-            text = self._recipe_dict_to_text(recipe)
-            metadata = self._extract_metadata(recipe)
-            documents.append(Document(page_content=text, metadata=metadata))
+        chunks = recipes_to_documents(data)
 
-        chunks = _splitter.split_documents(documents)
-        
         batch_size = 100
         for i in range(0, len(chunks), batch_size):
             self._vectorstore.add_documents(chunks[i:i+batch_size])
@@ -180,7 +190,7 @@ class IngestionService:
         """Pull structured metadata from a recipe dict."""
         meta: dict[str, str] = {"source": "json"}
         if cuisine := recipe.get("cuisine"):
-            meta["cuisine"] = cuisine.lower() if isinstance(cuisine, str) else str(cuisine)
+            meta["cuisine"] = cuisine_key(str(cuisine))
         if tags := recipe.get("dietary_tags"):
             meta["dietary_tags"] = (
                 ",".join(tags) if isinstance(tags, list) else str(tags)

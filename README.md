@@ -33,16 +33,29 @@ TAVILY_API_KEY=...
 GOOGLE_API_KEY=...
 SUPABASE_URL=...
 SUPABASE_KEY=...
+ADMIN_TOKEN=...
 ```
 
-`OPENAI_API_KEY` is required for recipe generation. `GOOGLE_API_KEY` is required for image ingredient detection. `TAVILY_API_KEY` is optional; if it is missing, the backend skips web search and still generates from local retrieval plus the user's ingredients.
+`OPENAI_API_KEY` is used for recipes, chat and embeddings. `GOOGLE_API_KEY` is required for image ingredient detection, and Gemini also takes over recipes and chat if OpenAI fails. `TAVILY_API_KEY` is optional; if it is missing, the backend skips web search and still generates from local retrieval plus the user's ingredients.
+
+`SUPABASE_KEY` must be the `service_role` key; keep it on the server. If Supabase is unreachable or empty, the backend searches `data/recipes_tagged.json` by keyword instead, and saved recipes are unavailable.
+
+`ADMIN_TOKEN` is a password you choose. Recipe uploads are disabled until it is set.
 
 Optionally set `OPENAI_MODEL` to the OpenAI model/deployment name you want (defaults to `gpt-4o`).
+
+For a new Supabase project, run `supabase_schema.sql` in its SQL editor first.
 
 Run the API:
 
 ```bash
 uv run uvicorn app.main:app --reload
+```
+
+Run the tests:
+
+```bash
+uv run python -m unittest discover tests
 ```
 
 Open:
@@ -68,13 +81,13 @@ http://localhost:5173
 
 The frontend uses Vite's `/api` proxy to talk to `http://localhost:8000`.
 
-## Ingest Sample Recipes
+## Ingest Recipes
 
-Start the backend first, then ingest the sample JSON through the API:
+Start the backend first, then ingest the recipes through the API. Ingesting the same file again updates it instead of adding duplicates:
 
 ```bash
 cd backend
-curl -F "file=@data/sample_recipes.json" http://localhost:8000/api/ingest-recipes
+curl -H "X-Admin-Token: $ADMIN_TOKEN" -F "file=@data/recipes_tagged.json" http://localhost:8000/api/ingest-recipes
 ```
 
 Check the collection:
@@ -83,7 +96,9 @@ Check the collection:
 curl http://localhost:8000/api/collection-stats
 ```
 
-You can also upload `backend/data/sample_recipes.json` from the Library page in the frontend.
+You can also upload the file from the Library page in the frontend.
+
+Cuisine and diet filters need each recipe to have `cuisine` and `diet_type`. `tag_recipes.py` adds them to `sample_recipes.json` with an LLM and writes `data/recipes_tagged.json`.
 
 ## Main Flow
 
