@@ -20,7 +20,7 @@ from langchain_community.vectorstores.supabase import SupabaseVectorStore
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
-from langchain_openai import OpenAIEmbeddings
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
 from app.config import settings
 from app.ingredients import tokenise
@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 TABLE_NAME = "documents"
 QUERY_NAME = "match_documents"
+EMBEDDING_SIZE = 1536  # must match the column in supabase_schema.sql
 
 # Used when Supabase is unreachable or empty, so retrieval still works.
 LOCAL_RECIPES = Path(__file__).resolve().parents[2] / "data" / "recipes_tagged.json"
@@ -130,10 +131,10 @@ class VectorStoreService:
         self.supabase_url = settings.SUPABASE_URL
         self.supabase_key = settings.SUPABASE_KEY
 
-        self._embeddings = OpenAIEmbeddings(
-            model=settings.EMBEDDING_MODEL,
-            api_key=settings.OPENAI_API_KEY or "not-set",
-            max_retries=1,
+        self._embeddings = GoogleGenerativeAIEmbeddings(
+            model=settings.GEMINI_EMBEDDING_MODEL,
+            google_api_key=settings.GOOGLE_API_KEY or "not-set",
+            output_dimensionality=EMBEDDING_SIZE,
         )
 
         # Fallback to avoid crashing locally if keys aren't set yet

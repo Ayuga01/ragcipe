@@ -63,6 +63,7 @@ For each recipe, output a JSON object with:
 - "cuisine": string (MUST be one of the user's selected cuisines)
 - "dietary_tags": list of strings (e.g. ["vegetarian", "gluten-free"])
 - "source": "recipe book" | "web" (Use "recipe book" if from the retrieved knowledge base, and "web" if from web search results)
+- "book_recipe": integer N of the [Book Recipe N] it came from, or null if it came from the web
 - "missing_ingredients": list of ingredients required but NOT in the user's available set
 
 Return ONLY a JSON array of recipe objects. No other text.
@@ -116,6 +117,16 @@ def _filter_by_diet(recipes: list[dict], profile: dict) -> list[dict]:
     return kept
 
 
+def _add_source_links(recipes: list[dict], retrieved: list[dict]) -> None:
+    """Link each book recipe to the page it came from, never to a URL from the model."""
+    links = {
+        str(i): (r.get("metadata") or {}).get("source_url", "")
+        for i, r in enumerate(retrieved, 1)
+    }
+    for recipe in recipes:
+        recipe["source_url"] = links.get(str(recipe.pop("book_recipe", None)), "")
+
+
 def recipe_generator_node(state: RecipeGraphState) -> dict:
     """Generate polished final recipes from all available sources."""
     ingredients: list[str] = state.get("user_ingredients") or []
@@ -166,6 +177,7 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
         )
 
         final_recipes = parse_json_list(reply)
+        _add_source_links(final_recipes, retrieved)
 
         # ── Hard post-generation cuisine filter ──
         final_recipes = _filter_by_cuisine(final_recipes, profile)
