@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.llm import ask, parse_json_list
+from app.amounts import batch, scale_line
+from app.cooking_time import fits_time, stored_time
 from app.dietary import (
     cuisine_key,
     describe_needs,
@@ -124,22 +127,101 @@ def _filter_by_diet(recipes: list[dict], profile: dict) -> list[dict]:
     return kept
 
 
-def _add_source_links(recipes: list[dict], retrieved: list[dict]) -> None:
-    """Link each book recipe to the page it came from, never to a URL from the model."""
-    links = {
-        str(i): (r.get("metadata") or {}).get("source_url", "")
-        for i, r in enumerate(retrieved, 1)
-    }
+_SMALL_BATCH = (
+    "Baking goes wrong in tiny amounts, so this is the smallest batch that works well."
+)
+
+
+def _restore_facts(
+    recipes: list[dict], retrieved: list[dict], web: list[dict], profile: dict
+) -> None:
+    """Take the link, time and servings from what we know, not from the model."""
+    wanted = _servings(profile)
+    book = {str(i): r for i, r in enumerate(retrieved, 1)}
+    web_servings = {_web_batch(r, wanted)[1] for r in web}
     for recipe in recipes:
-        recipe["source_url"] = links.get(str(recipe.pop("book_recipe", None)), "")
+        original = book.get(str(recipe.pop("book_recipe", None)), {})
+        recipe["source_url"] = (original.get("metadata") or {}).get("source_url", "")
+        recipe["cook_time"] = stored_time(original.get("content", "")) or recipe.get("cook_time")
+        if original:
+            recipe["servings"] = _book_batch(original.get("content", ""), wanted)[1]
+        elif recipe.get("servings") not in web_servings:
+            recipe["servings"] = wanted
+        recipe["note"] = _SMALL_BATCH if recipe["servings"] > wanted else ""
+
+
+def _filter_by_time(recipes: list[dict], profile: dict) -> list[dict]:
+    """Drop recipes that take longer than the user has."""
+    kept = [
+        r for r in recipes
+        if fits_time(
+            r.get("cook_time") or "", [str(s) for s in r.get("instructions") or []], profile
+        )
+    ]
+    if len(kept) < len(recipes):
+        logger.info("Dropped %d recipes over the time limit.", len(recipes) - len(kept))
+    return kept
+
+
+def _servings(profile: dict) -> int:
+    return profile.get("serving_size") or 2
+
+
+def _steps_note(factor: float) -> str:
+    if abs(factor - 1) < 0.01:
+        return ""
+    return (
+        f"\nThe ingredient amounts above are already scaled. Any amounts inside the "
+        f"steps are not: multiply those by {factor:.3g}."
+    )
+
+
+def _book_batch(content: str, wanted: int) -> tuple[float, int]:
+    match = re.search(r"^servings: (\d+)", content, re.MULTILINE)
+    if not match or not int(match[1]):
+        return 1, wanted
+    return batch(int(match[1]), wanted, re.findall(r"^- (.+)$", content, re.MULTILINE))
+
+
+def _web_batch(recipe: dict, wanted: int) -> tuple[float, int]:
+    match = re.search(r"\d+", str(recipe.get("servings") or ""))
+    if not match or not int(match[0]):
+        return 1, wanted
+    return batch(int(match[0]), wanted, [str(i) for i in recipe.get("ingredients") or []])
+
+
+def _scale_book_recipe(content: str, wanted: int) -> str:
+    """Rewrite a book recipe's ingredient amounts for the servings wanted."""
+    factor, servings = _book_batch(content, wanted)
+    content = re.sub(r"^servings: \d+", f"servings: {servings}", content, flags=re.MULTILINE)
+    content = re.sub(
+        r"^- (.+)$", lambda m: "- " + scale_line(m[1], factor), content, flags=re.MULTILINE
+    )
+    return content + _steps_note(factor)
+
+
+def _scale_web_recipe(recipe: dict, wanted: int) -> str:
+    factor, servings = _web_batch(recipe, wanted)
+    scaled = {
+        **recipe,
+        "servings": servings,
+        "ingredients": [scale_line(str(i), factor) for i in recipe.get("ingredients") or []],
+    }
+    return json.dumps(scaled, indent=2, ensure_ascii=False) + _steps_note(factor)
 
 
 def _final_check(profile: dict) -> str:
     """Spell out what every recipe must satisfy; vague rules get missed."""
-    servings = profile.get("serving_size") or 2
     lines = [
         "FINAL CHECK, for every recipe:",
-        f"- Scale the ingredient amounts to exactly {servings} servings and set servings to {servings}.",
+        "- The ingredient amounts are already right for the servings stated. Copy them, and only "
+        "tidy the wording, such as \"1 cups\", or write what a cook can measure, such as "
+        "\"2 large eggs\" for \"1.9 eggs\".",
+        "- Scale amounts inside the steps as noted under each recipe. Never scale times, "
+        "temperatures or the sizes of cans, pans and pieces.",
+        "- For part of an egg, give spoons of beaten egg, such as \"1 Tbsp beaten egg\" for "
+        "\"¼ egg\" or \"2 Tbsp\" for \"½ egg\". Round other foods that can't be divided.",
+        "- Copy each recipe's servings as stated.",
         "- Keep cook_time as stated.",
     ]
     if needs := describe_needs(profile):
@@ -158,7 +240,7 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
     ingredients: list[str] = state.get("user_ingredients") or []
     profile: dict = state.get("dietary_profile") or {}
     retrieved: list[dict] = state.get("retrieved_recipes") or []
-    web: list[dict] = state.get("web_recipes") or []
+    web: list[dict] = _filter_by_time(state.get("web_recipes") or [], profile)
 
     # Build context for the LLM
     context_parts: list[str] = []
@@ -177,13 +259,13 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
     if retrieved:
         context_parts.append("--- Retrieved recipes from knowledge base ---")
         for i, r in enumerate(retrieved, 1):
-            content = r.get("content", str(r))
+            content = _scale_book_recipe(r.get("content", str(r)), _servings(profile))
             context_parts.append(f"[Book Recipe {i}]\n{content}")
 
     if web:
         context_parts.append("--- Recipes from web search ---")
         for i, r in enumerate(web, 1):
-            context_parts.append(f"[Web Recipe {i}]\n{json.dumps(r, indent=2)}")
+            context_parts.append(f"[Web Recipe {i}]\n{_scale_web_recipe(r, _servings(profile))}")
 
     context_parts.append(_final_check(profile))
 
@@ -205,11 +287,12 @@ def recipe_generator_node(state: RecipeGraphState) -> dict:
         )
 
         final_recipes = parse_json_list(reply)
-        _add_source_links(final_recipes, retrieved)
+        _restore_facts(final_recipes, retrieved, web, profile)
 
         # ── Hard post-generation cuisine filter ──
         final_recipes = _filter_by_cuisine(final_recipes, profile)
         final_recipes = _filter_by_diet(final_recipes, profile)
+        final_recipes = _filter_by_time(final_recipes, profile)
 
         # Collect all missing ingredients across recipes
         all_missing: list[str] = []

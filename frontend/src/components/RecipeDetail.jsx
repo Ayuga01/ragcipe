@@ -109,6 +109,7 @@ export default function RecipeDetail({
         <div>
           <h1>{recipeTitle(recipe)}</h1>
           <p>{recipeFacts(recipe)}</p>
+          {recipe.note ? <p>{recipe.note}</p> : null}
           <p>{recipeOrigin(recipe)}</p>
           {recipe.source_url?.startsWith('https://en.wikibooks.org/') ? (
             <p className="recipe__credit">
