@@ -382,7 +382,7 @@ export default function DietaryPreferences({ profile, onChange }) {
         <div className="pref-col">
           <AccordionSection title="Disliked Ingredients" emoji="🚫">
             <div className="pref-field">
-              <span className="pref-label">Add ingredients you don't want</span>
+              <span className="pref-label">Add ingredients you don&apos;t want</span>
               <div className="tag-input-row">
                 <input
                   className="input tag-input"

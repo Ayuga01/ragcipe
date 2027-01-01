@@ -50,11 +50,12 @@ export const api = {
       }),
     }).then(parseResponse),
 
-  ingestRecipes: (file) => {
+  ingestRecipes: (file, adminToken) => {
     const fd = new FormData();
     fd.append('file', file);
     return fetch(`${API_BASE}/ingest-recipes`, {
       method: 'POST',
+      headers: { 'X-Admin-Token': adminToken },
       body: fd,
     }).then(parseResponse);
   },

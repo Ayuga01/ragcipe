@@ -12,19 +12,16 @@ export default function CameraCapture({ onCapture, onAnalyze, isAnalyzing }) {
   const fileInputRef = useRef(null);
   const { stream, error, startCamera, capturePhoto, stopCamera } = useCamera();
   const [success, setSuccess] = useState(false);
-  const wasAnalyzing = useRef(false);
 
   useEffect(() => {
-    if (isAnalyzing) {
-      wasAnalyzing.current = true;
-      setSuccess(false);
-    } else if (wasAnalyzing.current && !isAnalyzing) {
-      wasAnalyzing.current = false;
-      setSuccess(true);
-      const t = setTimeout(() => setSuccess(false), 1500);
-      return () => clearTimeout(t);
-    }
-  }, [isAnalyzing]);
+    if (!success) return undefined;
+    const t = setTimeout(() => setSuccess(false), 1500);
+    return () => clearTimeout(t);
+  }, [success]);
+
+  const handleAnalyze = async () => {
+    setSuccess(Boolean(await onAnalyze?.(capturedImage)));
+  };
 
   useEffect(() => {
     if (stream && videoRef.current) {
@@ -168,7 +165,7 @@ export default function CameraCapture({ onCapture, onAnalyze, isAnalyzing }) {
               icon={success ? CheckCircle2 : Scan} 
               loading={isAnalyzing}
               disabled={success || isAnalyzing}
-              onClick={() => onAnalyze?.(capturedImage)}
+              onClick={handleAnalyze}
               className={success ? 'btn--success' : ''}
               style={{ width: '220px', justifyContent: 'center' }}
             >

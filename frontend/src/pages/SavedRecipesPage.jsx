@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../utils/api';
 import { getSessionId } from '../utils/session';
-import { Heart, Trash2, Clock, Flame, Users, BookOpen } from 'lucide-react';
+import { Trash2, Clock, Flame, Users, BookOpen } from 'lucide-react';
 import Badge from '../components/common/Badge';
-import Button from '../components/common/Button';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 
 export default function SavedRecipesPage() {
@@ -33,7 +32,7 @@ export default function SavedRecipesPage() {
       await api.deleteSavedRecipe(getSessionId(), recipeId);
       setRecipes(recipes.filter(r => r.id !== recipeId));
     } catch (err) {
-      console.error("Failed to delete recipe", err);
+      setError(`Could not delete this recipe: ${err.message}`);
     }
   };
 

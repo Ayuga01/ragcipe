@@ -5,14 +5,14 @@ then structures the results with the configured OpenAI chat model.
 
 from __future__ import annotations
 
-import json
 import logging
 
 from langchain_community.tools.tavily_search import TavilySearchResults
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 
+from app.agents.llm import ask, parse_json_list
 from app.config import settings
+from app.dietary import target_cuisines
 from app.models.state import RecipeGraphState
 
 logger = logging.getLogger(__name__)
@@ -49,9 +49,8 @@ def _build_search_query(ingredients: list[str], profile: dict) -> str:
     if diet != "non-vegetarian":
         parts.append(diet.replace("_", " "))
 
-    cuisines = profile.get("cuisines", ["any"])
-    if cuisines and cuisines != ["any"]:
-        parts.append(f"{', '.join(cuisines)} cuisine")
+    if cuisines := target_cuisines(profile):
+        parts.append(f"{', '.join(sorted(cuisines))} cuisine")
 
     protein = profile.get("protein_preference", "no_preference")
     if protein != "no_preference":
@@ -107,13 +106,6 @@ def web_search_node(state: RecipeGraphState) -> dict:
                 "messages": [HumanMessage(content="Web search returned no results.")],
             }
 
-        # Use the configured OpenAI chat model to structure the raw results
-        llm = ChatOpenAI(
-            model=settings.OPENAI_MODEL,
-            api_key=settings.OPENAI_API_KEY,
-            temperature=0.2,
-        )
-
         results_text = "\n\n".join(
             f"Title: {r.get('title', 'N/A')}\nURL: {r.get('url', '')}\n"
             f"Content: {r.get('content', '')}"
@@ -121,23 +113,17 @@ def web_search_node(state: RecipeGraphState) -> dict:
             if isinstance(r, dict)
         )
 
-        response = llm.invoke(
+        reply = ask(
             [
                 SystemMessage(content=_STRUCTURE_PROMPT),
                 HumanMessage(
                     content=f"Structure these web results into recipes:\n\n{results_text}"
                 ),
-            ]
+            ],
+            temperature=0.2,
         )
 
-        raw_text = response.content.strip()
-        if "```" in raw_text:
-            raw_text = raw_text.split("```")[1]
-            if raw_text.startswith("json"):
-                raw_text = raw_text[4:]
-            raw_text = raw_text.strip()
-
-        web_recipes: list[dict] = json.loads(raw_text)
+        web_recipes = parse_json_list(reply)
         logger.info("Structured %d web recipes.", len(web_recipes))
 
         return {
@@ -153,5 +139,6 @@ def web_search_node(state: RecipeGraphState) -> dict:
         logger.error("Web search failed: %s", exc, exc_info=True)
         return {
             "web_recipes": [],
+            "error": f"Web search failed: {exc}",
             "messages": [HumanMessage(content=f"Web search error: {exc}")],
         }

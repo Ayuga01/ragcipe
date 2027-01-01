@@ -5,6 +5,10 @@ Loads settings from environment variables and .env file.
 """
 
 from pathlib import Path
+from dotenv import load_dotenv
+
+# Load variables into os.environ so LangChain (OpenAI, Tavily, etc.) can pick them up automatically
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,13 +28,17 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: str = ""
 
     # --- Model Defaults ---
-    OPENAI_MODEL: str = "gpt-5.4-mini"
+    OPENAI_MODEL: str = "gpt-4o"
     GEMINI_MODEL: str = "gemini-2.5-flash"
     EMBEDDING_MODEL: str = "text-embedding-3-small"
 
     # --- Storage & DB ---
     SUPABASE_URL: str = ""
     SUPABASE_KEY: str = ""
+
+    # --- Admin ---
+    # Recipe ingestion is disabled until this is set.
+    ADMIN_TOKEN: str = ""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

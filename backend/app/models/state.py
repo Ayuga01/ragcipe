@@ -34,7 +34,7 @@ class RecipeGraphState(TypedDict):
     # User dietary preferences serialised as dict
     dietary_profile: dict
 
-    # Recipes retrieved from the ChromaDB vector store
+    # Recipes retrieved from the Supabase (pgvector) vector store
     retrieved_recipes: list[dict]
 
     # Recipes found via Tavily web search
