@@ -73,7 +73,8 @@ _STRIP_WORDS = {
 
 def _normalise_ingredient(text: str) -> str:
     """Extract the core ingredient name from a line like '2 cups chickpeas'."""
-    text = text.lower().strip()
+    # "Ground" goes below, and without it this would read as the herb.
+    text = text.lower().strip().replace("ground coriander", "coriander seed")
     # Remove leading quantities (digits, fractions, decimals)
     text = re.sub(r"^[\d\s/.\-½¼¾⅓⅔]+", "", text).strip()
     # Remove parenthetical notes

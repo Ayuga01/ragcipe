@@ -11,6 +11,7 @@ Recipes from what you already have. Type your ingredients or take a photo, say w
 ## What it does
 
 - Finds ingredients in a photo.
+- Understands other names for a food, such as "aloo", "brinjal" or "courgette".
 - Searches 767 real recipes, and the web when too few of them fit.
 - Respects allergies, diet, religious rules, cuisine and cooking time with fixed rules, not only the AI's word.
 - Scales the amounts to the number of people.
@@ -56,13 +57,22 @@ Search mixes keywords (BM25) with meaning (embeddings) using reciprocal rank fus
 
 | Searching by | Names used in the app, such as "spinach" (200 searches) | Other names, such as "palak" (69 searches) |
 | --- | --- | --- |
-| Keywords only | 88.5% | 34.8% |
-| Meaning only | 74.5% | 63.8% |
-| **Both, as in the app** | **84.0%** | **59.4%** |
+| Keywords only | 88.5% | 100% |
+| Meaning only | 75.5% | 79.7% |
+| **Both, as in the app** | **84.0%** | **91.3%** |
 
-Keywords alone fall apart when someone uses another name for a food, and meaning alone misses more of the ordinary searches. The mix isn't the best at either, but it stays within 5 points of the better one, which is about the margin of error.
+The first run of this test showed that other names were a problem. `backend/app/food_names.py` now turns 144 of them into the usual one:
 
-These scores are for comparing methods. A miss isn't always a bad result, as other recipes can suit the same foods. They measure the search itself: afterwards the app also removes recipes that need more than five other foods, and that step compares words, so other names still lose good matches there.
+| Other names, in the app | Before | Now |
+| --- | --- | --- |
+| Right recipe among the first 6 found | 59.4% | 91.3% |
+| Right recipe shown to the user | 26.1% | 56.5% |
+
+Fewer are shown than found because the app then removes recipes that need more than five other foods. For names used in the app, 65% are shown.
+
+With names the app knows, keywords alone do best. The mix is there for the names it doesn't know: before the list was added, keywords alone found 34.8% of the second group and the mix 59.4%. The list and the test share most of their names, so the second column shows that known names work, not how the app copes with new ones.
+
+The scores are for comparing methods. A miss isn't always a bad result, as other recipes can suit the same foods.
 
 ## Project Layout
 

@@ -11,6 +11,8 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
+from app.food_names import usual_names
+
 _IRREGULAR: dict[str, str] = {
     "leaves": "leaf",
     "loaves": "loaf",
@@ -53,8 +55,13 @@ def tokenise(text: str) -> list[str]:
     return [singularise(word) for word in _WORD_RE.findall(fold(text))]
 
 
+def food_words(text: str) -> list[str]:
+    """Like tokenise, with one name for each food: "aloo" becomes "potato"."""
+    return usual_names(tokenise(text))
+
+
 def _ingredient_words(text: str) -> set[str]:
-    return {word for word in tokenise(text) if not word.isdigit()}
+    return {word for word in food_words(text) if not word.isdigit()}
 
 
 def is_available(ingredient: str, available: Iterable[str]) -> bool:

@@ -6,6 +6,7 @@ from langchain_core.documents import Document
 
 from app.agents.nodes.input_parser import _normalise
 from app.agents.nodes.recipe_retrieval import _filter_by_ingredients
+from app.dietary import violations
 from app.ingredients import is_available, tokenise
 from app.services.vectorstore import VectorStoreService
 
@@ -28,6 +29,12 @@ class NormaliseTests(unittest.TestCase):
             "jalapeño": "jalapeno",
             "2% milk": "milk",
             "123": "",
+            "Aloo": "potato",
+            "Shimla Mirch": "bell pepper",
+            "red chillies": "red chili",
+            "spring onions": "green onion",
+            "coriander": "cilantro",
+            "coriander powder": "coriander seed",
         }
         for raw, expected in cases.items():
             with self.subTest(raw=raw):
@@ -45,6 +52,36 @@ class MatchingTests(unittest.TestCase):
         ]:
             with self.subTest(needed=needed, have=have):
                 self.assertTrue(is_available(needed, [have]))
+
+    def test_other_names_for_the_same_food(self):
+        for needed, have in [
+            ("3 large potatoes", "aloo"), ("1 aubergine, sliced", "brinjal"),
+            ("2 eggplants", "aubergine"), ("400 g prawns", "shrimp"), ("1 cup yogurt", "curd"),
+            ("2 green bell peppers", "capsicum"), ("1 can garbanzo beans", "chole"),
+            ("4 scallions", "spring onions"), ("2 red chiles", "red chilli"),
+            ("1 bunch cilantro", "dhania"), ("2 cups chicken broth", "chicken stock"),
+        ]:
+            with self.subTest(needed=needed, have=have):
+                self.assertTrue(is_available(needed, [have]))
+
+    def test_names_that_only_look_alike(self):
+        for needed, have in [
+            ("bean curd", "curd"), ("curd cheese", "dahi"), ("lemon curd", "yogurt"), ("coriander seeds", "cilantro"),
+            ("24 ladyfingers", "okra"), ("cottage cheese", "paneer"), ("cabbage", "gobi"),
+            ("chana dal", "chickpeas"), ("minced garlic", "beef"),
+        ]:
+            with self.subTest(needed=needed, have=have):
+                self.assertFalse(is_available(needed, [have]))
+
+    def test_ground_coriander_is_not_the_herb(self):
+        recipe = [{"content": "- 1 tsp ground coriander\n- 2 potatoes\n- beef\n- rice\n- leek\n- pork\n- corn"}]
+        self.assertEqual(_filter_by_ingredients(recipe, ["potato", "cilantro"]), [])
+        self.assertEqual(_filter_by_ingredients(recipe, ["potato", "coriander powder"]), recipe)
+
+    def test_dislikes_cover_other_names(self):
+        for dislike, line in [("brinjal", "1 large eggplant"), ("coriander", "fresh cilantro")]:
+            with self.subTest(dislike=dislike):
+                self.assertTrue(violations([line], {"disliked_ingredients": [dislike]}))
 
     def test_partial_words_do_not_match(self):
         for needed, have in [

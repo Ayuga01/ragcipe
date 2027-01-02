@@ -10,6 +10,7 @@ import re
 
 from langchain_core.messages import HumanMessage
 
+from app.food_names import usual_names
 from app.ingredients import fold, singularise
 from app.models.state import RecipeGraphState
 
@@ -17,11 +18,11 @@ logger = logging.getLogger(__name__)
 
 
 def _normalise(name: str) -> str:
-    """Lowercase, strip whitespace / punctuation, and singularise."""
+    """Lowercase, strip whitespace / punctuation, singularise, and use the usual name."""
     words = re.sub(r"[^a-z\s]", "", fold(name).replace("-", " ")).split()
     if words:
         words[-1] = singularise(words[-1])
-    return " ".join(words)
+    return " ".join(usual_names(words))
 
 
 def input_parser_node(state: RecipeGraphState) -> dict:

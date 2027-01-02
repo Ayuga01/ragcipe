@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from app.ingredients import tokenise
+from app.ingredients import food_words, tokenise
 
 
 def _phrases(text: str) -> tuple[str, ...]:
@@ -223,12 +223,12 @@ def _found(text: str, group: str) -> list[str]:
 def violations(ingredients: list[str], profile: dict) -> list[str]:
     """List the ways these ingredients break the user's dietary profile."""
     banned = sorted(_banned_groups(profile))
-    disliked = [set(tokenise(d)) for d in profile.get("disliked_ingredients") or []]
+    disliked = [set(food_words(d)) for d in profile.get("disliked_ingredients") or []]
 
     found: list[str] = []
     for ingredient in ingredients:
         found += [f"{ingredient} ({g})" for g in banned if _found(ingredient, g)]
-        words = set(tokenise(_REPLACED_RE.sub(" ", ingredient)))
+        words = set(food_words(_REPLACED_RE.sub(" ", ingredient)))
         if any(d and d <= words for d in disliked):
             found.append(f"{ingredient} (disliked)")
     return found
