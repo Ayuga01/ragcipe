@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import AccountNote from '../components/AccountNote';
 import Food from '../components/Food';
 import GoLink from '../components/GoLink';
 import { recipeTitle } from '../utils/recipe';
@@ -59,9 +60,14 @@ function SendButton({ items }) {
   );
 }
 
-export default function ShoppingPage({ shopping }) {
+export default function ShoppingPage({ shopping, account }) {
   const { items } = shopping;
   const [typed, setTyped] = useState('');
+  const { sync } = shopping;
+  // Another device may have changed it.
+  useEffect(() => {
+    sync();
+  }, [sync]);
   const left = items.filter((item) => !item.done).length;
 
   const add = (event) => {
@@ -115,10 +121,16 @@ export default function ShoppingPage({ shopping }) {
       ) : (
         <div className="tray empty">
           <h2>Nothing to buy yet</h2>
-          <p>Open a recipe and add what you’re missing. The list stays on this device and browser.</p>
+          <p>Open a recipe and add what you’re missing. {account.user ? 'The list is on all your devices.' : 'The list stays on this device and browser.'}</p>
           <GoLink to="/recipes" className="button button--solid">Go to your recipes</GoLink>
         </div>
       )}
+      {account.user && shopping.error ? (
+        <p role="status" className="shopping__offline">
+          Your other devices can’t see your latest changes yet. They’re kept here and will be sent when the connection is back.
+        </p>
+      ) : null}
+      <AccountNote account={account} />
     </div>
   );
 }

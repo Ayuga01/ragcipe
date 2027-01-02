@@ -1,0 +1,58 @@
+.account {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  max-width: 42rem;
+  padding: clamp(1.25rem, 5vw, 2.5rem);
+}
+
+.account p,
+.account li {
+  max-width: 62ch;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.account p a,
+.account li a {
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+
+.account__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.account__delete {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--rim);
+}
+
+.account ul {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+.account h2 {
+  margin-top: 0.5rem;
+  font-size: 1.375rem;
+}
+
+.button--danger {
+  border-color: var(--tomato-deep);
+  background: var(--tomato-deep);
+  color: #fff;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--tomato);
+}

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import AccountNote from '../components/AccountNote';
 import GoLink from '../components/GoLink';
 import RecipeCollection from '../components/RecipeCollection';
 import { api } from '../utils/api';
 import { withTransition } from '../utils/motion';
 import { getSessionId } from '../utils/session';
 
-export default function SavedPage({ profile, shopping }) {
+export default function SavedPage({ profile, shopping, account }) {
   const navigate = useNavigate();
   const [items, setItems] = useState(null);
   const [checks, setChecks] = useState({});
@@ -22,9 +23,14 @@ export default function SavedPage({ profile, shopping }) {
     }
   }, []);
 
+  // After signing in, this browser's recipes move to the account before it is read.
+  const { settled } = shopping;
+  const userId = account.user?.id;
   useEffect(() => {
-    load();
-  }, [load]);
+    setItems(null);
+    if (settled && !account.busy) load();
+  }, [load, settled, userId, account.busy]);
+  const problem = error || (settled ? '' : shopping.error);
 
   const remove = async (id) => {
     setError('');
@@ -46,16 +52,16 @@ export default function SavedPage({ profile, shopping }) {
           {items ? (
             <>
               <h1>Nothing saved yet</h1>
-              <p>Save a recipe and it will stay here, on this device and browser.</p>
+              <p>{account.user ? 'Save a recipe and it will be here on all your devices.' : 'Save a recipe and it will stay here, on this device and browser.'}</p>
               <GoLink to="/recipes" className="button button--solid">Go to your recipes</GoLink>
             </>
           ) : (
             <>
               <h1>Saved recipes</h1>
-              {error ? (
+              {problem ? (
                 <>
-                  <p className="error" role="alert">{error}</p>
-                  <button type="button" className="button" onClick={load}>Try again</button>
+                  <p className="error" role="alert">{problem}</p>
+                  <button type="button" className="button" onClick={settled ? load : shopping.sync}>Try again</button>
                 </>
               ) : (
                 <p role="status">Opening your saved recipes…</p>
@@ -63,6 +69,7 @@ export default function SavedPage({ profile, shopping }) {
             </>
           )}
         </div>
+        <AccountNote account={account} />
       </div>
     );
   }
@@ -77,6 +84,7 @@ export default function SavedPage({ profile, shopping }) {
       setChecks={setChecks}
       shopping={shopping}
       head={<div className="page__head"><h1>Saved recipes</h1></div>}
+      foot={<AccountNote account={account} />}
       renderAction={({ id }) => (
         <>
           <button type="button" className="button" onClick={() => remove(id)}>Remove recipe</button>

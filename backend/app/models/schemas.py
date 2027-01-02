@@ -205,7 +205,7 @@ class DeleteRecipeRequest(BaseModel):
 # Accounts and shopping list
 # ---------------------------------------------------------------------------
 
-ItemId = Annotated[str, Field(min_length=1, max_length=1000)]
+ItemId = Annotated[str, Field(min_length=1, max_length=2000)]
 
 
 class ShoppingItem(BaseModel):

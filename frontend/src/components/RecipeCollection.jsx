@@ -5,13 +5,13 @@ import RecipeGrid from './RecipeGrid';
 
 /**
  * Recipe cards, or the one recipe in the address. `items` is [{ id, recipe }],
- * `head` goes above the cards, and `renderAction` draws one recipe's
+ * `head` goes above the cards, `foot` below them, and `renderAction` draws one recipe's
  * button from { id, recipe, swaps, waiting }, where the recipe has the swaps in use.
  * With `onSwapsFound`, an opened recipe looks for swaps, knowing the cook has `ingredients`.
  * `shopping` is the shopping list from useShopping.
  */
 export default function RecipeCollection({
-  items, basePath, backLabel, head, renderAction, showMissing = false, profile, checks, setChecks, deal,
+  items, basePath, backLabel, head, foot, renderAction, showMissing = false, profile, checks, setChecks, deal,
   ingredients, onSwapsFound, shopping,
 }) {
   const { recipeId } = useParams();
@@ -23,6 +23,7 @@ export default function RecipeCollection({
       <div className="page wrap">
         {head}
         <RecipeGrid items={items} basePath={basePath} checks={checks} showMissing={showMissing} deal={deal} />
+        {foot}
       </div>
     );
   }

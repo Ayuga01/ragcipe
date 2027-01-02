@@ -39,9 +39,12 @@ export function byAisle(items) {
 }
 
 /** One thing to buy. `from` is the recipe's title, or '' if it was typed in. */
-export const shoppingItem = (text, from = '') => ({
-  id: JSON.stringify([from, text.trim().toLowerCase()]), text: text.trim(), from, done: false,
-});
+export function shoppingItem(line, recipe = '') {
+  // The server takes no more than this.
+  const text = line.trim().slice(0, 300).trim();
+  const from = recipe.slice(0, 200);
+  return { id: JSON.stringify([from, text.toLowerCase()]), text, from, done: false };
+}
 
 /** The list with `added` on it. Something already bought goes back to being needed. */
 export function addItems(items, added) {
@@ -72,3 +75,60 @@ export const isWater = (text) =>
 export const restoreShopping = (stored) => (Array.isArray(stored) ? stored : [])
   .filter((item) => typeof item?.id === 'string' && typeof item.text === 'string' && item.text)
   .map(({ id, text, from, done }) => ({ id, text, from: typeof from === 'string' ? from : '', done: Boolean(done) }));
+
+// With an account, the list is kept as { items, pending, owner }. `owner` is the
+// account it belongs to, or ''. `pending` maps the ids of items changed here but
+// not yet on the server to the item, or to null if it was removed.
+export const EMPTY_LIST = { items: [], pending: {}, owner: '' };
+
+export function restoreList(stored) {
+  // Before accounts, only the items were stored.
+  if (Array.isArray(stored)) return { ...EMPTY_LIST, items: restoreShopping(stored) };
+  const pending = Object.entries(stored?.pending || {})
+    .map(([id, item]) => [id, item && restoreShopping([item])[0]])
+    .filter(([, item]) => item !== undefined);
+  return {
+    items: restoreShopping(stored?.items),
+    pending: Object.fromEntries(pending),
+    owner: typeof stored?.owner === 'string' ? stored.owner : '',
+  };
+}
+
+/** What turns one list into another, in the form of `pending`. */
+function changes(before, after) {
+  const old = new Map(before.map((item) => [item.id, item]));
+  const kept = new Set(after.map((item) => item.id));
+  return Object.fromEntries([
+    ...before.filter((item) => !kept.has(item.id)).map((item) => [item.id, null]),
+    ...after.filter((item) => old.get(item.id) !== item).map((item) => [item.id, item]),
+  ]);
+}
+
+function withPending(items, pending) {
+  const known = new Set(items.map((item) => item.id));
+  return [
+    ...items.map((item) => (item.id in pending ? pending[item.id] : item)).filter(Boolean),
+    ...Object.values(pending).filter((item) => item && !known.has(item.id)),
+  ];
+}
+
+/** Change the items, remembering what the server has to be told. */
+export function editList(list, update) {
+  const items = update(list.items);
+  const pending = list.owner ? { ...list.pending, ...changes(list.items, items) } : {};
+  return { ...list, items, pending };
+}
+
+/** The server's answer after `sent` was sent. Anything changed here since then stays. */
+export function receiveList(list, items, sent) {
+  const pending = Object.fromEntries(
+    Object.entries(list.pending).filter(([id, item]) => !(id in sent) || sent[id] !== item),
+  );
+  return { ...list, pending, items: withPending(items, pending) };
+}
+
+/** The account's list, now that the browser's items (`moved`) were added to it. */
+export function claimList(list, items, moved, owner) {
+  const pending = changes(moved, list.items);
+  return { owner, pending, items: withPending(items, pending) };
+}

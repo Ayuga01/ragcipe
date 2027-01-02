@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import GoLink from './components/GoLink';
+import { useAccount } from './hooks/useAccount';
 import { useShopping } from './hooks/useShopping';
 import KitchenPage from './pages/KitchenPage';
 import { api } from './utils/api';
@@ -20,6 +21,9 @@ const LibraryPage = lazy(loadLibraryPage);
 
 // The server refuses more than this in one search.
 const MAX_INGREDIENTS = 40;
+
+const AccountPage = lazy(() => import('./pages/AccountPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 
 const SHOW_LIBRARY = import.meta.env.DEV || import.meta.env.VITE_ENABLE_ADMIN === 'true';
 
@@ -54,7 +58,8 @@ export default function App() {
   const [profile, setProfile] = useStoredState('profile', restoreProfile, 'chefai_dietary_profile');
   const [recipes, setRecipes] = useStoredState('recipes', restoreRecipes);
   const [checks, setChecks] = useStoredState('checks', restoreChecks);
-  const shopping = useShopping();
+  const account = useAccount();
+  const shopping = useShopping(account);
   const toBuy = shopping.items.filter((item) => !item.done).length;
   const [finding, setFinding] = useState(false);
   const [steps, setSteps] = useState([]); // the search steps started so far
@@ -197,8 +202,10 @@ export default function App() {
                 />
               }
             />
-            <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} shopping={shopping} />} />
-            <Route path="/shopping" element={<ShoppingPage shopping={shopping} />} />
+            <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} shopping={shopping} account={account} />} />
+            <Route path="/shopping" element={<ShoppingPage shopping={shopping} account={account} />} />
+            {account.on ? <Route path="/account" element={<AccountPage account={account} shopping={shopping} />} /> : null}
+            <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
