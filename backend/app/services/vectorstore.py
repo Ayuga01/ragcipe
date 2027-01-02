@@ -22,7 +22,7 @@ from rank_bm25 import BM25Okapi
 from supabase.client import Client, create_client, ClientOptions
 
 from app.config import settings
-from app.ingredients import tokenise
+from app.ingredients import food_words
 
 logger = logging.getLogger(__name__)
 
@@ -77,11 +77,11 @@ class KeywordRetriever(BaseRetriever):
 
     @classmethod
     def from_documents(cls, documents: list[Document]) -> KeywordRetriever:
-        index = BM25Okapi([tokenise(d.page_content) for d in documents])
+        index = BM25Okapi([food_words(d.page_content) for d in documents])
         return cls(documents=documents, index=index)
 
     def _get_relevant_documents(self, query: str, **kwargs) -> list[Document]:
-        return self.index.get_top_n(tokenise(query), self.documents, n=len(self.documents))
+        return self.index.get_top_n(food_words(query), self.documents, n=len(self.documents))
 
 
 class HybridRetriever(BaseRetriever):

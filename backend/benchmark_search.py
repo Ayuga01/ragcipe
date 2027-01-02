@@ -24,13 +24,14 @@ from pathlib import Path
 
 import httpx
 
+from app.agents.nodes.input_parser import input_parser_node
 from app.agents.nodes.recipe_retrieval import (
     _INGREDIENT_LINE_RE,
     MAX_RECIPES,
     _build_search_query,
     _filter_by_ingredients,
 )
-from app.ingredients import _ingredient_words
+from app.ingredients import tokenise
 from app.services.vectorstore import HybridRetriever, get_vectorstore_service
 
 SEED = 2027
@@ -53,9 +54,14 @@ def shelf_foods() -> list[str]:
     return [food for row in re.findall(r"', \[(.*?)\]\]", shelves) for food in re.findall(r"'([^']+)'", row)]
 
 
+def words(text: str) -> set[str]:
+    # Not the app's own matching, so that changing it doesn't change the test.
+    return {word for word in tokenise(text) if not word.isdigit()}
+
+
 def foods_in(content: str, shelf: list[str]) -> list[str]:
-    lines = [_ingredient_words(line) for line in _INGREDIENT_LINE_RE.findall(content)]
-    return [food for food in shelf if any(_ingredient_words(food) <= line for line in lines)]
+    lines = [words(line) for line in _INGREDIENT_LINE_RE.findall(content)]
+    return [food for food in shelf if any(words(food) <= line for line in lines)]
 
 
 def build_searches(contents: list[str]) -> dict[str, list[tuple[list[str], str]]]:
@@ -74,6 +80,10 @@ def build_searches(contents: list[str]) -> dict[str, list[tuple[list[str], str]]
         if sum(food in OTHER_NAMES for food in picked) >= 2:
             renamed_tests.append(([OTHER_NAMES.get(food, food) for food in picked], content))
     return {"Foods from the shelf": shelf_tests, "Foods by another name": renamed_tests[:SEARCHES]}
+
+
+def tidied(foods: list[str]) -> list[str]:
+    return input_parser_node({"user_ingredients": foods})["user_ingredients"]
 
 
 def patiently(ask):
@@ -102,7 +112,7 @@ def main() -> None:
     print(f"{len(contents)} recipes, seed {SEED}")
 
     def search(test: tuple[list[str], str]) -> dict[str, list[str]]:
-        query = _build_search_query(test[0], {})
+        query = _build_search_query(tidied(test[0]), {})
         keyword = by_keyword.invoke(query)[:CANDIDATES]
         meaning = patiently(lambda: by_meaning.invoke(query))
         mixed = HybridRetriever._reciprocal_rank_fusion([(keyword, 0.5), (meaning, 0.5)], CANDIDATES)
@@ -122,7 +132,7 @@ def main() -> None:
                 top.append(target in found[:MAX_RECIPES])
                 deep.append(target in found)
                 # What the app keeps: recipes that need at most five other things.
-                kept = _filter_by_ingredients([{"content": c} for c in found], foods)[:MAX_RECIPES]
+                kept = _filter_by_ingredients([{"content": c} for c in found], tidied(foods))[:MAX_RECIPES]
                 shown.append(target in [r["content"] for r in kept])
                 full.append(len(kept))
             hits[name] = top
