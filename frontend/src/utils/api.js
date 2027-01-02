@@ -1,3 +1,4 @@
+import { accountHeaders } from './account';
 import { readSearch } from './progress';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
@@ -9,9 +10,19 @@ async function parseResponse(response) {
     const error = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
     // Refused for asking too often: the message already explains everything.
     error.isLimit = response.status === 429;
+    error.status = response.status;
     throw error;
   }
   return payload;
+}
+
+/** A request about the visitor's own things, sent with their account if they have one. */
+async function personal(method, path, body) {
+  const headers = await accountHeaders();
+  if (body) headers['Content-Type'] = 'application/json';
+  return parseResponse(
+    await fetch(`${API_BASE}${path}`, { method, headers, body: body && JSON.stringify(body) }),
+  );
 }
 
 export const api = {
@@ -75,20 +86,25 @@ export const api = {
   getCollectionStats: () =>
     fetch(`${API_BASE}/collection-stats`).then(parseResponse),
 
-  saveRecipe: (sessionId, recipe) =>
-    fetch(`${API_BASE}/recipes/save`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, recipe }),
-    }).then(parseResponse),
+  // The server uses the account if there is one, and else the browser's session id.
+  saveRecipe: (sessionId, recipe) => personal('POST', '/recipes/save', { session_id: sessionId, recipe }),
 
   getSavedRecipes: (sessionId) =>
-    fetch(`${API_BASE}/recipes/saved?session_id=${encodeURIComponent(sessionId)}`).then(parseResponse),
+    personal('GET', `/recipes/saved?session_id=${encodeURIComponent(sessionId)}`),
 
   deleteSavedRecipe: (sessionId, recipeId) =>
-    fetch(`${API_BASE}/recipes/delete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, recipe_id: recipeId }),
-    }).then(parseResponse),
+    personal('POST', '/recipes/delete', { session_id: sessionId, recipe_id: recipeId }),
+
+  /** Move what this browser kept to the account. Answers with the account's shopping list. */
+  claimBrowser: (sessionId, items) => personal('POST', '/account/claim', { session_id: sessionId, items }),
+
+  deleteAccount: () => personal('DELETE', '/account'),
+
+  getShopping: () => personal('GET', '/shopping'),
+
+  /** `changed` maps item ids to the item, or to null if it was removed. */
+  changeShopping: (changed) => personal('POST', '/shopping', {
+    items: Object.values(changed).filter(Boolean),
+    removed: Object.keys(changed).filter((id) => !changed[id]),
+  }),
 };

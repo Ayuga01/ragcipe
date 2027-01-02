@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.limits import MAX_PHOTO_CHARS
 
@@ -180,18 +180,53 @@ class AdaptMethodResponse(BaseModel):
 # Saved Recipes
 # ---------------------------------------------------------------------------
 
+# Names the browser when the visitor isn't signed in.
+SessionId = Annotated[str, Field(max_length=100)]
+
+
 class SaveRecipeRequest(BaseModel):
-    session_id: str
+    session_id: SessionId = ""
     recipe: Recipe
 
 
 class SavedRecipeResponse(BaseModel):
     id: str | int
-    session_id: str
     title: str
     recipe_data: dict
     created_at: str
 
+
 class DeleteRecipeRequest(BaseModel):
-    session_id: str
+    session_id: SessionId = ""
     recipe_id: str | int
+
+
+# ---------------------------------------------------------------------------
+# Accounts and shopping list
+# ---------------------------------------------------------------------------
+
+ItemId = Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class ShoppingItem(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: ItemId
+    text: str = Field(min_length=1, max_length=500)
+    recipe: str = Field(default="", max_length=300, alias="from")
+    done: bool = False
+
+
+class ShoppingList(BaseModel):
+    items: list[ShoppingItem]
+
+
+class ShoppingChanges(BaseModel):
+    items: list[ShoppingItem] = Field(default_factory=list, max_length=100)
+    removed: list[ItemId] = Field(default_factory=list, max_length=100)
+
+
+class ClaimRequest(BaseModel):
+    """What a browser kept before its visitor signed in."""
+    session_id: str = Field(min_length=1, max_length=100)
+    items: list[ShoppingItem] = Field(default_factory=list, max_length=500)

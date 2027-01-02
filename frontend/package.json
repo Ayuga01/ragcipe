@@ -13,6 +13,7 @@
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.1",
     "@fontsource/bagel-fat-one": "^6.0.1",
+    "@supabase/auth-js": "^2.121.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addItems, byAisle, isWater, listText, restoreShopping, shoppingItem } from '../src/utils/shopping.js';
+import {
+  EMPTY_LIST, addItems, byAisle, claimList, editList, isWater, listText, receiveList, restoreList, restoreShopping,
+  shoppingItem,
+} from '../src/utils/shopping.js';
 
 const list = (...texts) => texts.map((text) => shoppingItem(text, 'Stew'));
 
@@ -48,4 +51,75 @@ test('a damaged stored list is repaired', () => {
   assert.deepEqual(restoreShopping(null), []);
   const item = shoppingItem('1 onion', 'Stew');
   assert.deepEqual(restoreShopping([item, {}, null, { id: 'x', text: 3 }]), [item]);
+});
+
+// Two devices and a server that only knows about changes, as in backend/app/services/database.py.
+function server(start = []) {
+  const rows = new Map(start.map((item) => [item.id, item]));
+  return {
+    items: () => [...rows.values()].map((item) => ({ ...item })),
+    send(changed) {
+      Object.entries(changed).forEach(([id, item]) => (item ? rows.set(id, item) : rows.delete(id)));
+      return this.items();
+    },
+  };
+}
+const sync = (list, shop) => receiveList(list, shop.send(list.pending), list.pending);
+const texts = (list) => list.items.map((item) => item.text + (item.done ? ' (done)' : ''));
+const tick = (id) => (items) => items.map((item) => (item.id === id ? { ...item, done: true } : item));
+
+test('without an account nothing waits to be sent', () => {
+  assert.deepEqual(editList(EMPTY_LIST, (items) => addItems(items, list('1 onion'))).pending, {});
+});
+
+test('two devices that change different things both keep them', () => {
+  const [onion, eggs, salt] = list('1 onion', '2 eggs', 'salt');
+  const shop = server([onion, eggs]);
+  const account = { ...EMPTY_LIST, owner: 'ann' };
+  let phone = receiveList(account, shop.items(), {});
+  let laptop = receiveList(account, shop.items(), {});
+  phone = editList(phone, tick(onion.id));
+  laptop = editList(laptop, (items) => addItems(items.filter((item) => item.id !== eggs.id), [salt]));
+  phone = sync(phone, shop);
+  laptop = sync(laptop, shop);
+  phone = sync(phone, shop);
+  assert.deepEqual(texts(phone), ['1 onion (done)', 'salt']);
+  assert.deepEqual(texts(laptop), texts(phone));
+  assert.deepEqual([phone.pending, laptop.pending], [{}, {}]);
+});
+
+test('a change made while another is being sent is not lost', () => {
+  const [onion] = list('1 onion');
+  const shop = server();
+  const before = editList({ ...EMPTY_LIST, owner: 'ann' }, () => [onion]);
+  const answer = shop.send(before.pending);
+  const during = editList(before, tick(onion.id)); // ticked before the answer came
+  const after = receiveList(during, answer, before.pending);
+  assert.deepEqual(texts(after), ['1 onion (done)']);
+  assert.equal(after.pending[onion.id].done, true);
+  assert.deepEqual(texts(sync(after, shop)), ['1 onion (done)']);
+});
+
+test('signing in adds the list of this browser, and keeps what changes meanwhile', () => {
+  const [onion, eggs, salt] = list('1 onion', '2 eggs', 'salt');
+  const moved = [onion, eggs];
+  const during = editList({ ...EMPTY_LIST, items: moved }, () => [onion, salt]);
+  const claimed = claimList(during, [salt, onion, eggs].map((item) => ({ ...item })), moved, 'ann');
+  assert.deepEqual(texts(claimed), ['salt', '1 onion']);
+  assert.deepEqual(claimed.pending, { [eggs.id]: null, [salt.id]: salt });
+});
+
+test('the list of another account is not taken over', () => {
+  const bens = { items: list('1 onion'), pending: {}, owner: 'ben' };
+  assert.deepEqual(claimList(bens, list('salt'), bens.items, 'ann'), {
+    items: list('salt'), pending: {}, owner: 'ann',
+  });
+});
+
+test('a list stored before accounts, or damaged, can be read', () => {
+  const [onion] = list('1 onion');
+  assert.deepEqual(restoreList([onion]), { items: [onion], pending: {}, owner: '' });
+  assert.deepEqual(restoreList(null), EMPTY_LIST);
+  const waiting = { items: [onion], owner: 'ann', pending: { a: null, [onion.id]: onion, b: { bad: 1 } } };
+  assert.deepEqual(restoreList(waiting).pending, { a: null, [onion.id]: onion });
 });

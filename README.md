@@ -94,7 +94,7 @@ A search costs about 1 US cent. The model only returns the lines of a recipe tha
 
 To control costs, each visitor can make 10 searches, 20 photo reads and 30 chat questions an hour (15 searches a day), and the whole site 30 searches a day. Change these with `LIMIT_SEARCHES_PER_HOUR`, `SITE_SEARCHES_PER_DAY` and the other limits in `app/config.py`. Counts are kept in memory and start again when the server restarts, so also set a spending cap in Google AI Studio.
 
-For a new Supabase project, run `supabase_schema.sql` in its SQL editor first.
+For a new Supabase project, run `supabase_schema.sql` and then `supabase_accounts.sql` in its SQL editor first.
 
 Run the API:
 
@@ -130,6 +130,17 @@ http://localhost:5173
 ```
 
 The frontend uses Vite's `/api` proxy to talk to `http://localhost:8000`.
+
+### Accounts
+
+Signing in is optional: without an account, saved recipes belong to the browser. To turn accounts on:
+
+1. In the [Google Auth Platform](https://console.cloud.google.com/auth/overview), create an OAuth client of type "Web application". Its redirect address is `https://your-project.supabase.co/auth/v1/callback`.
+2. In Supabase, go to Authentication → Sign In / Providers → Google and enter the client ID and secret.
+3. Under Authentication → URL Configuration, set the site address and add `http://localhost:5173/account` and `https://your-site/account` to the redirect URLs.
+4. Copy `frontend/.env.example` to `frontend/.env` and fill it in. On Vercel, add the same two variables and deploy again.
+
+The browser only gets a token that says who the visitor is. The backend checks it and reads the data, so the tables stay closed to browsers.
 
 Check and test it:
 

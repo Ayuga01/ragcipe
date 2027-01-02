@@ -11,7 +11,8 @@ import logging
 import re
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, Up
 from fastapi.responses import StreamingResponse
 
 from app import cache
+from app.accounts import Account, Visitor
 from app.agents.graph import run_recipe_graph
 from app.agents.nodes.image_analysis import image_analysis_node
 from app.config import settings
@@ -27,6 +29,7 @@ from app.limits import limiter
 from app.models.schemas import (
     AdaptMethodRequest,
     AdaptMethodResponse,
+    ClaimRequest,
     DetectIngredientsRequest,
     DetectIngredientsResponse,
     FindSwapsRequest,
@@ -38,6 +41,9 @@ from app.models.schemas import (
     RecipeChatResponse,
     SaveRecipeRequest,
     SavedRecipeResponse,
+    ShoppingChanges,
+    ShoppingItem,
+    ShoppingList,
     DeleteRecipeRequest,
 )
 from app.agents.nodes.method_adapter import adapt_method
@@ -45,7 +51,7 @@ from app.agents.nodes.recipe_chat import recipe_chat_agent
 from app.agents.nodes.swap_finder import find_swaps
 from app.services.ingestion import IngestionService
 from app.services.vectorstore import get_vectorstore_service
-from app.services.database import get_database_service
+from app.services.database import DatabaseService, get_database_service
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +59,9 @@ router = APIRouter(prefix="/api", tags=["recipes"])
 
 # Allowed upload extensions for recipe ingestion
 _ALLOWED_EXTENSIONS = {"pdf", "txt", "json", "csv"}
+
+# Postgres: the row refers to one, here an account, that doesn't exist.
+_NO_SUCH_ROW = "23503"
 
 
 def _to_recipe(raw: dict) -> Recipe:
@@ -80,12 +89,15 @@ def _to_recipe(raw: dict) -> Recipe:
 
 
 def _database_error(action: str, exc: Exception) -> HTTPException:
-    """Log a saved-recipes failure and return a readable error."""
+    """Log a failure with saved data and return a readable error."""
     logger.error("Error %s: %s", action, exc)
+    if getattr(exc, "code", None) == _NO_SUCH_ROW:
+        # Deleted on another device, while this one still had a valid token.
+        return HTTPException(status_code=401, detail="This account no longer exists.")
     if isinstance(exc, (httpx.TransportError, ValueError)):
         return HTTPException(
             status_code=503,
-            detail="Saved recipes are unavailable: the database can't be reached.",
+            detail="Saved recipes and lists are unavailable: the database can't be reached.",
         )
     return HTTPException(status_code=500, detail=str(exc))
 
@@ -384,42 +396,87 @@ def ingest_recipes(file: UploadFile = File(...)):
 # Saved Recipes (Supabase Relational)
 # --------------------------------------------------------------------------
 
-@router.post("/recipes/save", response_model=SavedRecipeResponse)
-def save_recipe(request: SaveRecipeRequest):
-    """Save a recipe for a user session."""
-    try:
-        db = get_database_service()
-        data = db.save_recipe(request.session_id, request.recipe.model_dump())
-        if not data:
-            raise HTTPException(status_code=500, detail="Failed to save recipe")
-        return SavedRecipeResponse(**data)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise _database_error("saving recipe", exc) from exc
-
-@router.get("/recipes/saved", response_model=list[SavedRecipeResponse])
-def get_saved_recipes(session_id: str):
-    """Get all saved recipes for a user session."""
+def _owner(user_id: str | None, session_id: str) -> dict[str, str]:
+    """Whose recipes to use: the account's, or else the browser's."""
+    if user_id:
+        return {"user_id": user_id}
     if not session_id:
         raise HTTPException(status_code=400, detail="session_id is required")
-    try:
-        db = get_database_service()
-        records = db.get_saved_recipes(session_id)
-        return [SavedRecipeResponse(**r) for r in records]
-    except Exception as exc:
-        raise _database_error("fetching saved recipes", exc) from exc
+    return {"session_id": session_id}
 
-@router.post("/recipes/delete")
-def delete_saved_recipe(request: DeleteRecipeRequest):
-    """Delete a saved recipe."""
+
+@contextmanager
+def _database(action: str) -> Iterator[DatabaseService]:
     try:
-        db = get_database_service()
-        success = db.delete_recipe(request.session_id, request.recipe_id)
-        if not success:
-            raise HTTPException(status_code=404, detail="Recipe not found or permission denied")
-        return {"status": "success"}
+        yield get_database_service()
     except HTTPException:
         raise
     except Exception as exc:
-        raise _database_error("deleting recipe", exc) from exc
+        raise _database_error(action, exc) from exc
+
+
+@router.post("/recipes/save", response_model=SavedRecipeResponse)
+def save_recipe(request: SaveRecipeRequest, user_id: Visitor):
+    """Save a recipe for an account or a browser."""
+    owner = _owner(user_id, request.session_id)
+    with _database("saving recipe") as db:
+        data = db.save_recipe(owner, request.recipe.model_dump())
+        if not data:
+            raise HTTPException(status_code=500, detail="Failed to save recipe")
+        return data
+
+
+@router.get("/recipes/saved", response_model=list[SavedRecipeResponse])
+def get_saved_recipes(user_id: Visitor, session_id: str = ""):
+    """Get the saved recipes of an account or a browser."""
+    owner = _owner(user_id, session_id)
+    with _database("fetching saved recipes") as db:
+        return db.get_saved_recipes(owner)
+
+
+@router.post("/recipes/delete")
+def delete_saved_recipe(request: DeleteRecipeRequest, user_id: Visitor):
+    """Delete a saved recipe."""
+    owner = _owner(user_id, request.session_id)
+    with _database("deleting recipe") as db:
+        if not db.delete_recipe(owner, str(request.recipe_id)):
+            raise HTTPException(status_code=404, detail="Recipe not found or permission denied")
+        return {"status": "success"}
+
+
+# --------------------------------------------------------------------------
+# Accounts
+# --------------------------------------------------------------------------
+
+def _rows(items: list[ShoppingItem]) -> list[dict]:
+    return [item.model_dump(by_alias=True) for item in {i.id: i for i in items}.values()]
+
+
+@router.post("/account/claim", response_model=ShoppingList)
+def claim(request: ClaimRequest, user_id: Account):
+    """Move a browser's recipes and list to the account, and return the whole list."""
+    with _database("moving recipes to an account") as db:
+        db.claim(user_id, request.session_id, _rows(request.items))
+        return {"items": db.get_shopping(user_id)}
+
+
+@router.delete("/account")
+def delete_account(user_id: Account):
+    """Delete the account with its recipes and list."""
+    with _database("deleting an account") as db:
+        db.delete_account(user_id)
+        return {"status": "success"}
+
+
+@router.get("/shopping", response_model=ShoppingList)
+def get_shopping(user_id: Account):
+    with _database("fetching a shopping list") as db:
+        return {"items": db.get_shopping(user_id)}
+
+
+@router.post("/shopping", response_model=ShoppingList)
+def change_shopping(request: ShoppingChanges, user_id: Account):
+    """Change only the items sent, so that two devices don't undo each other's work."""
+    with _database("changing a shopping list") as db:
+        db.change_shopping(user_id, _rows(request.items), request.removed)
+        return {"items": db.get_shopping(user_id)}
