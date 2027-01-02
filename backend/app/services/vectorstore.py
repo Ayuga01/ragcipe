@@ -1,5 +1,5 @@
 """
-Vector store service wrapping Supabase via LangChain.
+Vector store service wrapping Supabase.
 
 Provides document storage, **hybrid retrieval** (BM25 keyword search +
 dense semantic search fused via Reciprocal Rank Fusion), and collection
@@ -15,12 +15,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from supabase.client import Client, create_client, ClientOptions
-from langchain_community.vectorstores.supabase import SupabaseVectorStore
-from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from rank_bm25 import BM25Okapi
+from supabase.client import Client, create_client, ClientOptions
 
 from app.config import settings
 from app.ingredients import tokenise
@@ -70,10 +69,25 @@ def _docs_match_filter(doc: Document, filters: dict | None) -> bool:
     return True
 
 
+class KeywordRetriever(BaseRetriever):
+    """Ranks every document by how well its words match the query (BM25)."""
+
+    documents: list[Document]
+    index: BM25Okapi
+
+    @classmethod
+    def from_documents(cls, documents: list[Document]) -> KeywordRetriever:
+        index = BM25Okapi([tokenise(d.page_content) for d in documents])
+        return cls(documents=documents, index=index)
+
+    def _get_relevant_documents(self, query: str, **kwargs) -> list[Document]:
+        return self.index.get_top_n(tokenise(query), self.documents, n=len(self.documents))
+
+
 class HybridRetriever(BaseRetriever):
     """Custom hybrid retriever combining BM25 + semantic search via RRF."""
 
-    bm25_retriever: BM25Retriever
+    bm25_retriever: KeywordRetriever
     semantic_retriever: Any  # VectorStoreRetriever
     bm25_weight: float = 0.5
     semantic_weight: float = 0.5
@@ -141,23 +155,16 @@ class VectorStoreService:
         if not self.supabase_url or not self.supabase_key:
             logger.warning("Supabase URL or Key missing! Vector operations will fail.")
             self.supabase: Client | None = None
-            self._vectorstore = None
         else:
             self.supabase = create_client(
                 self.supabase_url, 
                 self.supabase_key,
                 options=ClientOptions(postgrest_client_timeout=120)
             )
-            self._vectorstore = SupabaseVectorStore(
-                client=self.supabase,
-                embedding=self._embeddings,
-                table_name=TABLE_NAME,
-                query_name=QUERY_NAME,
-            )
 
         self._source = "Supabase Cloud"
         self._all_documents: list[Document] = self._load_all_documents()
-        self._bm25_retriever: BM25Retriever | None = None
+        self._bm25_retriever: KeywordRetriever | None = None
 
         logger.info(
             "VectorStoreService initialised — loaded %d documents from %s",
@@ -209,15 +216,11 @@ class VectorStoreService:
 
     def _rebuild_bm25(self) -> None:
         if self._all_documents:
-            self._bm25_retriever = BM25Retriever.from_documents(
-                self._all_documents,
-                preprocess_func=tokenise,
-                k=len(self._all_documents),
-            )
+            self._bm25_retriever = KeywordRetriever.from_documents(self._all_documents)
         else:
             self._bm25_retriever = None
 
-    def _get_bm25_retriever(self) -> BM25Retriever | None:
+    def _get_bm25_retriever(self) -> KeywordRetriever | None:
         """Return a BM25 retriever that ranks the whole corpus."""
         if self._bm25_retriever is None:
             self._rebuild_bm25()
@@ -286,13 +289,23 @@ class VectorStoreService:
     def add_documents(self, documents: list[Document]) -> None:
         if not documents:
             return
-        if not self._vectorstore:
+        if not self.supabase:
             raise ValueError("Vector store not initialized. Check Supabase keys.")
 
         # Content-based ids make re-ingesting a file an update, not a duplicate.
         unique = {d.page_content: d for d in documents}
-        ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, text)) for text in unique]
-        self._vectorstore.add_documents(list(unique.values()), ids=ids)
+        vectors = self._embeddings.embed_documents(list(unique))
+        rows = [
+            {
+                "id": str(uuid.uuid5(uuid.NAMESPACE_URL, text)),
+                "content": text,
+                "metadata": doc.metadata,
+                "embedding": vector,
+            }
+            for (text, doc), vector in zip(unique.items(), vectors, strict=True)
+        ]
+        if not self.supabase.table(TABLE_NAME).upsert(rows).execute().data:
+            raise RuntimeError("Supabase saved no recipes.")
         kept = [d for d in self._all_documents if d.page_content not in unique]
         self._all_documents = kept + list(unique.values())
         self._bm25_retriever = None

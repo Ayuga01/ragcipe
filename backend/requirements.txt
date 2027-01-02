@@ -3,9 +3,9 @@ uvicorn[standard]
 python-dotenv
 pydantic
 pydantic-settings
-langchain
-langchain-community
+langchain-core
 langchain-google-genai
+langchain-text-splitters
 langgraph
 tavily-python
 pypdf

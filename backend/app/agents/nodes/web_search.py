@@ -8,8 +8,8 @@ from __future__ import annotations
 import logging
 import re
 
-from langchain_community.tools.tavily_search import TavilySearchResults
 from langchain_core.messages import HumanMessage, SystemMessage
+from tavily import TavilyClient
 
 from app.agents.llm import ask, parse_json_list
 from app.config import settings
@@ -118,20 +118,16 @@ def web_search_node(state: RecipeGraphState) -> dict:
     logger.info("Tavily search query: %s", query)
 
     try:
-        search_tool = TavilySearchResults(
-            max_results=8,
-            search_depth="advanced",
-            tavily_api_key=settings.TAVILY_API_KEY,
-        )
-        raw_results = search_tool.invoke(query)
+        pages = TavilyClient(settings.TAVILY_API_KEY).search(
+            query, max_results=8, search_depth="advanced", timeout=30
+        )["results"]
 
-        if not raw_results:
+        if not pages:
             return {
                 "web_recipes": [],
                 "messages": [HumanMessage(content="Web search returned no results.")],
             }
 
-        pages = [r for r in raw_results if isinstance(r, dict)]
         results_text = "\n\n".join(
             f"[Page {i}]\nTitle: {r.get('title', 'N/A')}\nContent: {r.get('content', '')}"
             for i, r in enumerate(pages, 1)
@@ -165,6 +161,6 @@ def web_search_node(state: RecipeGraphState) -> dict:
         logger.error("Web search failed: %s", exc, exc_info=True)
         return {
             "web_recipes": [],
-            "error": f"Web search failed: {exc}",
+            "error": "The web search failed. Try again in a minute.",
             "messages": [HumanMessage(content=f"Web search error: {exc}")],
         }
