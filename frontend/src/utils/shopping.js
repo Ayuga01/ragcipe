@@ -15,7 +15,7 @@ const AISLE_OF = {
   bottle: CUPBOARD, jar: CUPBOARD, nut: CUPBOARD,
 };
 // Tinned tomatoes, dried thyme, and the pepper that comes with salt.
-const KEPT_DRY = /\b(cans?|canned|tins?|tinned|jars?|dried|powder(ed)?|ground|salt|peppercorns?|(black|white) pepper)\b/i;
+const KEPT_DRY = /\b(cans?|canned|tins?|tinned|jars?|dried|powder(ed)?|granulated|ground|salt|peppercorns?|(black|white) pepper)\b/i;
 
 // Foods whose drawing belongs to another aisle, and pepper that is a spice, not a vegetable.
 const ALWAYS_DRY = /\b(chocolate|cocoa|bouillon|stock cubes?|corn ?meal)\b|^pepper\b|\b(tsp|tbsp|teaspoons?|tablespoons?|pinch|dash)\b.*\bpepper$/i;
