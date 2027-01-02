@@ -17,7 +17,8 @@ Recipes from what you already have. Type your ingredients or take a photo, say w
 - Suggests swaps for what you don't have, and rewrites the method when you use one.
 - Keeps a shopping list of what's missing, sorted by aisle, that you can tick off or send to a phone.
 - Answers questions about a recipe.
-- Saves recipes, with your swaps, for the browser you use.
+- Saves recipes, with your swaps.
+- Keeps saved recipes and the shopping list on all your devices if you sign in with Google. You don't need an account for anything else.
 - Links recipes to the page they came from.
 
 Allergy checks can miss things. Always read the label.
@@ -47,6 +48,22 @@ photo ──> ingredients ──> recipe book search ──> (web search) ──
 
 The backend is FastAPI with a LangGraph flow, and the frontend is React with Vite. Recipes and their embeddings are stored in Supabase. The time, servings, amounts and links come from the recipe book and plain code, and every recipe and swap is checked against the user's restrictions before it is shown.
 
+Saved recipes, shopping lists and accounts are in Supabase too. The browser signs in with Google through Supabase, and the backend checks that sign-in on every request before it reads or changes anything.
+
+## Does the search work?
+
+Search mixes keywords (BM25) with meaning (embeddings) using reciprocal rank fusion. `backend/benchmark_search.py` compares the mix with each half on its own. It takes random recipes, searches for up to five foods from each one, and checks whether that recipe comes back among the first 6 of 767.
+
+| Searching by | Names used in the app, such as "spinach" (200 searches) | Other names, such as "palak" (69 searches) |
+| --- | --- | --- |
+| Keywords only | 88.5% | 34.8% |
+| Meaning only | 74.5% | 63.8% |
+| **Both, as in the app** | **84.0%** | **59.4%** |
+
+Keywords alone fall apart when someone uses another name for a food, and meaning alone misses more of the ordinary searches. The mix isn't the best at either, but it stays within 5 points of the better one, which is about the margin of error.
+
+These scores are for comparing methods. A miss isn't always a bad result, as other recipes can suit the same foods. They measure the search itself: afterwards the app also removes recipes that need more than five other foods, and that step compares words, so other names still lose good matches there.
+
 ## Project Layout
 
 ```text
@@ -56,6 +73,8 @@ backend/
   import_recipes.py     builds the recipe book from the Wikibooks Cookbook
   pyproject.toml        uv project metadata
   uv.lock
+  supabase_*.sql        the database tables
+  benchmark_search.py   measures the search
   tests/
 frontend/
   src/                  React app and components
