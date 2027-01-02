@@ -9,6 +9,7 @@ dependencies = [
     "python-dotenv",
     "pydantic",
     "pydantic-settings",
+    "pyjwt[crypto]",
     "langchain-core",
     "langchain-google-genai",
     "langchain-text-splitters",

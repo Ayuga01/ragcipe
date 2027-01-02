@@ -3,17 +3,21 @@
 import asyncio
 import json
 import tempfile
+import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
 import import_recipes
-from app import cache, limits
+from app import accounts, cache, limits
 from app.agents import graph, llm
 from app.amounts import batch, scale_line
 from app.cooking_time import fits_time
@@ -34,6 +38,7 @@ from app.limits import MAX_BODY_BYTES, limiter
 from app.main import app
 from app.models.schemas import DietaryProfile, FindSwapsRequest, RecipeChatRequest
 from app.services import ingestion
+from app.services.database import DatabaseService
 from app.services.ingestion import IngestionService, recipes_to_documents
 from app.services.vectorstore import HybridRetriever, VectorStoreService
 
@@ -826,6 +831,162 @@ class ApiTests(unittest.TestCase):
             response = self.client.get("/api/recipes/saved?session_id=s")
         self.assertEqual(response.status_code, 503)
         self.assertIn("unavailable", response.json()["detail"])
+
+
+class FakeTable:
+    """Just enough of a Supabase query to keep rows and filter them."""
+
+    def __init__(self, rows, unique):
+        self.rows, self.unique, self.tests, self.act = rows, unique, [], lambda found: found
+
+    def select(self, _columns):
+        return self
+
+    def match(self, values):
+        self.tests.append(lambda r: all(r.get(k) == v for k, v in values.items()))
+        return self
+
+    def in_(self, column, values):
+        self.tests.append(lambda r: r[column] in values)
+        return self
+
+    def order(self, *_args, **_options):
+        return self
+
+    def insert(self, row):
+        new = {"id": str(len(self.rows) + 1), "created_at": "now", **row}
+        self.act = lambda _found: self.rows.append(new) or [new]
+        return self
+
+    def update(self, values):
+        self.act = lambda found: [r.update(values) or r for r in found]
+        return self
+
+    def delete(self):
+        def act(found):
+            self.rows[:] = [r for r in self.rows if r not in found]
+            return found
+        self.act = act
+        return self
+
+    def upsert(self, rows, on_conflict, ignore_duplicates=False):
+        def act(_found):
+            for row in rows:
+                same = [r for r in self.rows if all(r[c] == row[c] for c in on_conflict.split(","))]
+                if not same:
+                    self.rows.append(dict(row))
+                elif not ignore_duplicates:
+                    same[0].update(row)
+        self.act = act
+        return self
+
+    def execute(self):
+        return Mock(data=self.act([r for r in self.rows if all(t(r) for t in self.tests)]))
+
+
+class AccountTests(unittest.TestCase):
+    ANN, BEN = str(uuid.uuid4()), str(uuid.uuid4())
+    RECIPE = {**RECIPE, "servings": 4, "source": "web", "missing_ingredients": []}
+
+    def setUp(self):
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.tables = {"saved_recipes": [], "shopping_items": []}
+        db = DatabaseService.__new__(DatabaseService)
+        db._client = Mock(table=lambda name: FakeTable(self.tables[name], name))
+        self.db = db
+        keys = Mock()
+        keys.get_signing_key_from_jwt.return_value.key = self.key.public_key()
+        for patcher in (
+            patch.object(settings, "SUPABASE_URL", "https://db.example"),
+            patch.object(accounts, "_keys", return_value=keys),
+            patch.object(routes, "get_database_service", return_value=db),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.client = TestClient(app)
+
+    def token(self, user, key=None, algorithm="ES256", **changes):
+        claims = {
+            "sub": user, "aud": "authenticated", "iss": "https://db.example/auth/v1",
+            "exp": time.time() + 600, **changes,
+        }
+        return jwt.encode({k: v for k, v in claims.items() if v is not None}, self.key if key is None else key, algorithm)
+
+    def call(self, method, path, user=None, token=None, **body):
+        token = token or (self.token(user) if user else None)
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        return self.client.request(method, f"/api{path}", headers=headers, json=body or None)
+
+    def item(self, text, done=False):
+        return {"id": json.dumps(["Stew", text]), "text": text, "from": "Stew", "done": done}
+
+    def test_only_a_genuine_token_is_accepted(self):
+        bad = {
+            "expired": self.token(self.ANN, exp=time.time() - 60),
+            "never expires": self.token(self.ANN, exp=None),
+            "no account": self.token(None),
+            "another project": self.token(self.ANN, iss="https://other.example/auth/v1"),
+            "not signed in": self.token(self.ANN, aud="anon"),
+            "another key": self.token(self.ANN, key=ec.generate_private_key(ec.SECP256R1())),
+            "shared secret": self.token(self.ANN, key="x" * 40, algorithm="HS256"),
+            "unsigned": self.token(self.ANN, key="", algorithm="none"),
+            "nonsense": "abc",
+        }
+        for name, token in bad.items():
+            with self.subTest(name):
+                # Not even with a browser's id: it must not fall back to that.
+                for path in ("/recipes/saved?session_id=s", "/shopping"):
+                    self.assertEqual(self.call("GET", path, token=token).status_code, 401)
+        self.assertEqual(self.call("GET", "/shopping", self.ANN).status_code, 200)
+        for method, path in (("GET", "/shopping"), ("POST", "/shopping"), ("DELETE", "/account")):
+            self.assertEqual(self.call(method, path, items=[]).status_code, 401)
+
+    def test_nobody_reaches_another_accounts_data(self):
+        saved = self.call("POST", "/recipes/save", self.ANN, session_id="b", recipe=self.RECIPE)
+        self.call("POST", "/shopping", self.ANN, items=[self.item("1 onion")])
+        number = saved.json()["id"]
+        self.assertNotIn("user_id", saved.json())
+
+        for user in (self.BEN, None):
+            self.assertEqual(self.call("GET", "/recipes/saved?session_id=b", user).json(), [])
+            gone = self.call("POST", "/recipes/delete", user, session_id="b", recipe_id=number)
+            self.assertEqual(gone.status_code, 404)
+        self.call("POST", "/shopping", self.BEN, removed=[self.item("1 onion")["id"]])
+        self.call("POST", "/shopping", self.BEN, items=[self.item("1 onion", done=True)])
+        self.assertEqual(self.call("GET", "/shopping", self.ANN).json()["items"], [self.item("1 onion")])
+        self.assertEqual(len(self.call("GET", "/recipes/saved", self.ANN).json()), 1)
+
+    def test_signing_in_moves_what_the_browser_kept(self):
+        for browser in ("b", "other"):
+            self.call("POST", "/recipes/save", session_id=browser, recipe=self.RECIPE)
+        self.call("POST", "/shopping", self.ANN, items=[self.item("2 eggs", done=True)])
+        for _ in range(2):  # a repeat must not add anything twice
+            claimed = self.call("POST", "/account/claim", self.ANN, session_id="b",
+                                items=[self.item("1 onion"), self.item("2 eggs")])
+        self.assertEqual(
+            claimed.json()["items"], [self.item("2 eggs", done=True), self.item("1 onion")]
+        )
+        self.assertEqual(len(self.call("GET", "/recipes/saved", self.ANN).json()), 1)
+        self.assertEqual(self.call("GET", "/recipes/saved?session_id=b").json(), [])
+        self.assertEqual(len(self.call("GET", "/recipes/saved?session_id=other").json()), 1)
+
+    def test_shopping_changes_touch_only_the_items_sent(self):
+        send = lambda **body: self.call("POST", "/shopping", self.ANN, **body).json()["items"]
+        send(items=[self.item("1 onion"), self.item("2 eggs"), self.item("salt")])
+        send(items=[self.item("1 onion", done=True)])
+        left = send(removed=[self.item("2 eggs")["id"]])
+        self.assertEqual(left, [self.item("1 onion", done=True), self.item("salt")])
+
+    def test_deleting_an_account(self):
+        self.assertEqual(self.call("DELETE", "/account", self.ANN).status_code, 200)
+        self.db._client.auth.admin.delete_user.assert_called_once_with(self.ANN)
+
+        # Another device may still have a valid token for it.
+        gone = Exception("violates foreign key constraint")
+        gone.code = "23503"
+        with patch.object(self.db, "change_shopping", side_effect=gone):
+            response = self.call("POST", "/shopping", self.ANN, items=[self.item("salt")])
+        self.assertEqual(response.status_code, 401)
 
 
 if __name__ == "__main__":
