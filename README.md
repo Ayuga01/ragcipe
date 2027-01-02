@@ -28,13 +28,14 @@ Allergy checks can miss things. Always read the label.
 | --- | --- |
 | ![The pan over flames while the page shows which step the search is on](docs/screenshots/progress.webp) | ![Recipe cards showing the time, servings and how many ingredients are missing](docs/screenshots/recipes.webp) |
 | **See what to get, and swap what you don't have** | **Cook with steps that match your swaps** |
-| ![A recipe with heavy cream swapped for half-and-half](docs/screenshots/recipe.webp) | ![The method, updated for the swap, next to a box for questions](docs/screenshots/method.webp) |
+| ![A recipe with swaps for missing ingredients, and a button that adds them to the shopping list](docs/screenshots/recipe.webp) | ![The method, updated for the swap, next to a box for questions](docs/screenshots/method.webp) |
 
 It works on phones too:
 
 <p>
   <img src="docs/screenshots/phone-kitchen.webp" width="260" alt="The kitchen page on a phone">
   <img src="docs/screenshots/phone-recipe.webp" width="260" alt="A recipe on a phone">
+  <img src="docs/screenshots/phone-shopping.webp" width="260" alt="The shopping list on a phone, sorted by aisle, with one item ticked off">
 </p>
 
 ## How it works

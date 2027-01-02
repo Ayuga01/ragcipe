@@ -11,7 +11,7 @@ test('foods are sorted into the aisles of a shop', () => {
     'Meat and fish': ['500 g ground beef', '2 salmon fillets', '200 g shrimp'],
     'Dairy, eggs and tofu': ['2 eggs', '1 cup milk', '60 g unsalted butter', '1 block firm tofu'],
     Cupboard: [
-      '1 can (29 oz) diced tomatoes', '1 tsp dried thyme', 'salt and pepper', 'freshly ground black pepper',
+      '1 can (29 oz) diced tomatoes', '1 tsp dried thyme', 'Granulated garlic, to taste', 'salt and pepper', 'freshly ground black pepper',
       '2 tbsp olive oil', '200 g dark chocolate', '1 cup rice', 'chicken stock',
       '2 tbsp pepper', '1 beef bouillon cube', '1 tbsp black peppercorns',
     ],
