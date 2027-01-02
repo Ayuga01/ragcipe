@@ -2,10 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } fro
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import AccountLink from './components/AccountLink';
 import GoLink from './components/GoLink';
+import PageGuard from './components/PageGuard';
 import { useAccount } from './hooks/useAccount';
 import { useShopping } from './hooks/useShopping';
 import KitchenPage from './pages/KitchenPage';
 import { api } from './utils/api';
+import { loadPart } from './utils/loadPart';
 import { withTransition } from './utils/motion';
 import { restoreProfile } from './utils/profile';
 import { leaveSplash } from './utils/splash';
@@ -15,16 +17,18 @@ const loadRecipesPage = () => import('./pages/RecipesPage');
 const loadSavedPage = () => import('./pages/SavedPage');
 const loadShoppingPage = () => import('./pages/ShoppingPage');
 const loadLibraryPage = () => import('./pages/LibraryPage');
-const RecipesPage = lazy(loadRecipesPage);
-const SavedPage = lazy(loadSavedPage);
-const ShoppingPage = lazy(loadShoppingPage);
-const LibraryPage = lazy(loadLibraryPage);
+const RecipesPage = lazy(() => loadPart(loadRecipesPage));
+const SavedPage = lazy(() => loadPart(loadSavedPage));
+const ShoppingPage = lazy(() => loadPart(loadShoppingPage));
+const LibraryPage = lazy(() => loadPart(loadLibraryPage));
+const AccountPage = lazy(() => loadPart(() => import('./pages/AccountPage')));
+const PrivacyPage = lazy(() => loadPart(() => import('./pages/PrivacyPage')));
+
+/** Download a page before it is opened, so the change can animate. Opening it deals with failures. */
+const prepare = (load) => load?.().catch(() => {});
 
 // The server refuses more than this in one search.
 const MAX_INGREDIENTS = 40;
-
-const AccountPage = lazy(() => import('./pages/AccountPage'));
-const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 
 const SHOW_LIBRARY = import.meta.env.DEV || import.meta.env.VITE_ENABLE_ADMIN === 'true';
 
@@ -74,9 +78,9 @@ export default function App() {
   useEffect(() => {
     api.getHealth().catch(() => {});
     // Ready before the first click, so page changes can animate.
-    loadRecipesPage();
-    loadSavedPage();
-    loadShoppingPage();
+    prepare(loadRecipesPage);
+    prepare(loadSavedPage);
+    prepare(loadShoppingPage);
   }, []);
 
   const keepSwaps = useCallback((id, substitutions) => {
@@ -128,7 +132,7 @@ export default function App() {
         setFinding(false);
         return;
       }
-      await loadRecipesPage();
+      await prepare(loadRecipesPage);
       withTransition(() => {
         // Here rather than sooner, so the button doesn't flash up before the page changes.
         setFinding(false);
@@ -156,7 +160,7 @@ export default function App() {
           {PAGES.map(([path, label, load]) => {
             const current = path === '/' ? pathname === '/' : pathname.startsWith(path);
             return (
-              <GoLink key={path} to={path} aria-current={current ? 'page' : undefined} onMouseEnter={load} onFocus={load}>
+              <GoLink key={path} to={path} aria-current={current ? 'page' : undefined} onMouseEnter={() => prepare(load)} onFocus={() => prepare(load)}>
                 {label}
                 {path === '/shopping' && toBuy ? (
                   <span key={toBuy} className="site-nav__count">{toBuy}<span className="visually-hidden"> to buy</span></span>
@@ -169,49 +173,51 @@ export default function App() {
       </header>
 
       <main>
-        <Suspense fallback={null}>
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <KitchenPage
-                  ingredients={ingredients}
-                  addIngredients={addIngredients}
-                  removeIngredient={removeIngredient}
-                  clearIngredients={clearIngredients}
-                  profile={profile}
-                  setProfile={setProfile}
-                  onFind={findRecipes}
-                  finding={finding}
-                  steps={steps}
-                  error={error}
-                />
-              }
-            />
-            <Route
-              path="/recipes/:recipeId?"
-              element={
-                <RecipesPage
-                  profile={profile}
-                  recipes={recipes}
-                  ingredients={ingredients}
-                  checks={checks}
-                  setChecks={setChecks}
-                  onSwapsFound={keepSwaps}
-                  onFind={findRecipes}
-                  finding={finding}
-                  shopping={shopping}
-                />
-              }
-            />
-            <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} shopping={shopping} account={account} />} />
-            <Route path="/shopping" element={<ShoppingPage shopping={shopping} account={account} />} />
-            {account.on ? <Route path="/account" element={<AccountPage account={account} shopping={shopping} />} /> : null}
-            <Route path="/privacy" element={<PrivacyPage />} />
-            <Route path="/library" element={<LibraryPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+        <PageGuard page={pathname}>
+          <Suspense fallback={null}>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <KitchenPage
+                    ingredients={ingredients}
+                    addIngredients={addIngredients}
+                    removeIngredient={removeIngredient}
+                    clearIngredients={clearIngredients}
+                    profile={profile}
+                    setProfile={setProfile}
+                    onFind={findRecipes}
+                    finding={finding}
+                    steps={steps}
+                    error={error}
+                  />
+                }
+              />
+              <Route
+                path="/recipes/:recipeId?"
+                element={
+                  <RecipesPage
+                    profile={profile}
+                    recipes={recipes}
+                    ingredients={ingredients}
+                    checks={checks}
+                    setChecks={setChecks}
+                    onSwapsFound={keepSwaps}
+                    onFind={findRecipes}
+                    finding={finding}
+                    shopping={shopping}
+                  />
+                }
+              />
+              <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} shopping={shopping} account={account} />} />
+              <Route path="/shopping" element={<ShoppingPage shopping={shopping} account={account} />} />
+              {account.on ? <Route path="/account" element={<AccountPage account={account} shopping={shopping} />} /> : null}
+              <Route path="/privacy" element={<PrivacyPage />} />
+              <Route path="/library" element={<LibraryPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </PageGuard>
       </main>
     </>
   );

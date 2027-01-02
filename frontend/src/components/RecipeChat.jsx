@@ -3,7 +3,9 @@ import { api } from '../utils/api';
 
 // The Markdown renderer is only needed once there is an answer to show.
 const loadMarkdown = () => import('react-markdown');
-const Markdown = lazy(loadMarkdown);
+// Without it, the answer is shown as it was written.
+const plainText = { default: ({ children }) => <p>{children}</p> };
+const Markdown = lazy(() => loadMarkdown().catch(() => plainText));
 
 const SUGGESTIONS = ['Can I make this ahead?', 'How do I store leftovers?', 'How do I make it milder?'];
 
@@ -24,7 +26,7 @@ export default function RecipeChat({ recipe, profile, messages, setMessages }) {
     setError('');
     setText('');
     setMessages((all) => [...all, { role: 'user', content: question }]);
-    loadMarkdown();
+    loadMarkdown().catch(() => {});
     try {
       const { answer } = await api.recipeChat(recipe, question, messages, profile);
       setMessages((all) => [...all, { role: 'assistant', content: answer }]);

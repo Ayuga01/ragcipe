@@ -4,11 +4,12 @@ import Pantry from '../components/Pantry';
 import SearchProgress from '../components/SearchProgress';
 import Taste from '../components/Taste';
 import { usePhotoReader } from '../hooks/usePhotoReader';
+import { loadPart } from '../utils/loadPart';
 import { prefersStill } from '../utils/motion';
 import { describeSearch } from '../utils/profile';
 import './KitchenPage.css';
 
-const CameraDialog = lazy(() => import('../components/CameraDialog'));
+const CameraDialog = lazy(() => loadPart(() => import('../components/CameraDialog')));
 const UNDO_MS = 6_000;
 
 const middleOf = (element) => {
