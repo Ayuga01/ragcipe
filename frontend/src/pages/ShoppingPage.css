@@ -1,0 +1,108 @@
+.shopping__left {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.shopping__add {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 32rem;
+  margin-bottom: 1.25rem;
+}
+
+.shopping__add .button {
+  flex: none;
+}
+
+/* Trays fill the columns one below another, whatever their length. */
+.shopping__aisles {
+  columns: 21rem 3;
+  column-gap: 1.25rem;
+}
+
+.shopping__aisles .tray {
+  margin-bottom: 1.25rem;
+  break-inside: avoid;
+}
+
+.shopping__aisles h2 {
+  margin-bottom: 0.625rem;
+  font-size: 1.375rem;
+}
+
+.shopping__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.shopping__message:empty {
+  display: none;
+}
+
+.shopping__message {
+  font-weight: 700;
+}
+
+.buy {
+  display: flex;
+  align-items: center;
+  border-top: 2px solid var(--rim);
+}
+
+.buy label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  padding-block: 0.625rem;
+}
+
+.buy__food {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  transition: opacity 0.2s, scale 0.3s cubic-bezier(0.2, 2, 0.4, 1);
+}
+
+.buy__text {
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.buy__text small {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+}
+
+.buy[data-done] .buy__food {
+  opacity: 0.4;
+  scale: 0.8;
+}
+
+.buy[data-done] .buy__text > span {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.buy__remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-right: -0.625rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-soft);
+}
+
+.buy__remove:hover {
+  background: var(--butter);
+  color: var(--ink);
+}
