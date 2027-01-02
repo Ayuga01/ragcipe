@@ -1,6 +1,8 @@
 // Signing in with Google, through Supabase. The browser only gets a token that
 // says who the visitor is: their data still goes through Ragcipe's own server.
 
+import { loadPart } from './loadPart';
+
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_KEY;
 const STORE = 'ragcipe:v1:account';
@@ -51,7 +53,7 @@ export async function accountHeaders() {
 
 export async function goToGoogle() {
   sessionStorage.setItem(RETURN_TO, window.location.pathname);
-  const auth = await accountClient();
+  const auth = await loadPart(accountClient);
   const { error } = await auth.signInWithOAuth({
     provider: 'google',
     options: {
