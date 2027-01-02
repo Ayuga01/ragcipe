@@ -13,9 +13,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from langchain_community.document_loaders import PyPDFLoader, TextLoader
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from pypdf import PdfReader
 
 from app.dietary import cuisine_key
 from app.services.vectorstore import get_vectorstore_service
@@ -130,13 +130,18 @@ class IngestionService:
 
     @staticmethod
     def _load_pdf(path: Path) -> list[Document]:
-        loader = PyPDFLoader(str(path))
-        return loader.load()
+        return [
+            Document(
+                page_content=page.extract_text().strip(),
+                metadata={"source": str(path), "page": number},
+            )
+            for number, page in enumerate(PdfReader(path).pages)
+        ]
 
     @staticmethod
     def _load_txt(path: Path) -> list[Document]:
-        loader = TextLoader(str(path), encoding="utf-8")
-        return loader.load()
+        text = path.read_text(encoding="utf-8")
+        return [Document(page_content=text, metadata={"source": str(path)})]
 
     @staticmethod
     def _load_csv(path: Path) -> list[Document]:

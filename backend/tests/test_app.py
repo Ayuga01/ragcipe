@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import httpx
@@ -31,7 +33,8 @@ from app.dietary import step_violations, violations
 from app.limits import MAX_BODY_BYTES, limiter
 from app.main import app
 from app.models.schemas import DietaryProfile, FindSwapsRequest, RecipeChatRequest
-from app.services.ingestion import recipes_to_documents
+from app.services import ingestion
+from app.services.ingestion import IngestionService, recipes_to_documents
 from app.services.vectorstore import HybridRetriever, VectorStoreService
 
 RECIPE = {
@@ -243,6 +246,65 @@ class RetrievalTests(unittest.TestCase):
             stats = VectorStoreService().get_collection_stats()
         self.assertGreater(stats["document_count"], 500)
         self.assertIn("Local", stats["persist_directory"])
+
+
+class StorageTests(unittest.TestCase):
+    def test_recipes_are_saved_once_with_their_embedding(self):
+        store = service([doc(t, "thai", "vegan") for t in ("old", "rice", "soup")])
+        store.supabase = MagicMock()
+        store._embeddings = Mock()
+        store._embeddings.embed_documents.side_effect = lambda texts: [[len(t)] for t in texts]
+        new = doc("dal", "indian", "vegan")
+        store.add_documents([new, new, doc("old", "thai", "vegan")])
+
+        rows = store.supabase.table.return_value.upsert.call_args[0][0]
+        self.assertEqual([(r["content"], r["embedding"]) for r in rows], [("dal", [3]), ("old", [3])])
+        self.assertEqual(rows[0]["metadata"], new.metadata)
+        # The id comes from the text, so saving it again updates the same row.
+        self.assertEqual(rows[0]["id"], "bd70ec63-c1d6-58c7-bbd3-ecdf9d11a5ea")
+        self.assertEqual(len(store._all_documents), 4)
+        self.assertEqual(store._get_bm25_retriever().invoke("dal")[0], new)
+
+    def test_a_failed_save_is_reported(self):
+        store = service([])
+        store.supabase = MagicMock()
+        store._embeddings = Mock(embed_documents=Mock(return_value=[[1]]))
+        store.supabase.table.return_value.upsert.return_value.execute.return_value.data = []
+        with self.assertRaises(RuntimeError):
+            store.add_documents([doc("dal", "indian", "vegan")])
+        self.assertEqual(store._all_documents, [])
+
+    def test_text_and_pdf_files_are_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "dal.txt")
+            path.write_text("½ onion", encoding="utf-8")
+            self.assertEqual(IngestionService._load_txt(path)[0].page_content, "½ onion")
+        pages = [Mock(extract_text=Mock(return_value=text)) for text in ("Dal \n ", "Rice")]
+        with patch.object(ingestion, "PdfReader", return_value=Mock(pages=pages)):
+            found = IngestionService._load_pdf(Path("book.pdf"))
+        self.assertEqual([(d.page_content, d.metadata["page"]) for d in found], [("Dal", 0), ("Rice", 1)])
+
+
+class WebSearchTests(unittest.TestCase):
+    def search(self, **answer):
+        with patch.object(settings, "TAVILY_API_KEY", "key"), patch.object(
+            web_search, "TavilyClient"
+        ) as client, patch.object(web_search, "ask", return_value='[{"title": "Dal", "page": 1}]') as ask:
+            client.return_value.search.configure_mock(**answer)
+            return web_search.web_search_node({"user_ingredients": ["lentils"]}), ask
+
+    def test_pages_become_recipes(self):
+        page = {"title": "Best dal", "content": "Boil lentils.", "url": "https://dal.example"}
+        result, ask = self.search(return_value={"results": [page]})
+        self.assertEqual([r["title"] for r in result["web_recipes"]], ["Dal"])
+        self.assertIn("[Page 1]\nTitle: Best dal\nContent: Boil lentils.", ask.call_args[0][0][1].content)
+
+    def test_a_failed_search_does_not_pay_for_the_model(self):
+        for answer in ({"side_effect": TimeoutError("secret detail")}, {"return_value": {"results": []}}):
+            result, ask = self.search(**answer)
+            self.assertEqual(result["web_recipes"], [])
+            self.assertNotIn("secret", result.get("error") or "")
+            ask.assert_not_called()
 
 
 class SourceLinkTests(unittest.TestCase):
