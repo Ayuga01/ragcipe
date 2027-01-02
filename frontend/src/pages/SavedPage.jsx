@@ -1,36 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AccountNote from '../components/AccountNote';
 import GoLink from '../components/GoLink';
 import RecipeCollection from '../components/RecipeCollection';
+import { useSavedRecipes } from '../hooks/useSavedRecipes';
 import { api } from '../utils/api';
 import { withTransition } from '../utils/motion';
 import { getSessionId } from '../utils/session';
 
 export default function SavedPage({ profile, shopping, account }) {
   const navigate = useNavigate();
-  const [items, setItems] = useState(null);
+  const { items, setItems, problem, retry } = useSavedRecipes({ account, shopping });
   const [checks, setChecks] = useState({});
   const [error, setError] = useState('');
-
-  const load = useCallback(async () => {
-    setError('');
-    try {
-      const rows = await api.getSavedRecipes(getSessionId());
-      setItems(rows.map((row) => ({ id: row.id, recipe: row.recipe_data })));
-    } catch (err) {
-      setError(err.message);
-    }
-  }, []);
-
-  // After signing in, this browser's recipes move to the account before it is read.
-  const { settled } = shopping;
-  const userId = account.user?.id;
-  useEffect(() => {
-    setItems(null);
-    if (settled && !account.busy) load();
-  }, [load, settled, userId, account.busy]);
-  const problem = error || (settled ? '' : shopping.error);
 
   const remove = async (id) => {
     setError('');
@@ -61,7 +43,7 @@ export default function SavedPage({ profile, shopping, account }) {
               {problem ? (
                 <>
                   <p className="error" role="alert">{problem}</p>
-                  <button type="button" className="button" onClick={settled ? load : shopping.sync}>Try again</button>
+                  <button type="button" className="button" onClick={retry}>Try again</button>
                 </>
               ) : (
                 <p role="status">Opening your saved recipes…</p>
