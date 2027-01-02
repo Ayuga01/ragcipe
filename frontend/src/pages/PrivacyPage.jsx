@@ -36,11 +36,11 @@ export default function PrivacyPage() {
         </section>
         <section className="tray">
           <h2>Who else is involved</h2>
-          <p>Supabase stores accounts, recipes and lists. Render runs the server and Vercel the website. Ragcipe has no adverts and doesn’t sell your data.</p>
+          <p>Supabase stores accounts, recipes and lists. Render runs the server and Vercel the website. GitHub keeps private daily backups of accounts, saved recipes and lists. Ragcipe has no adverts and doesn’t sell your data.</p>
         </section>
         <section className="tray">
           <h2>Deleting it</h2>
-          <p>Remove recipes and list items whenever you like. “Delete account” on your account page deletes your account and everything in it straight away. Clearing your browser’s data removes what is kept there.</p>
+          <p>Remove recipes and list items whenever you like. “Delete account” on your account page deletes your account and everything in it straight away. Backups can still contain what you deleted for up to 30 days. They are only used to recover lost data. Clearing your browser’s data removes what is kept there.</p>
         </section>
         <section className="tray">
           <h2>Questions</h2>
