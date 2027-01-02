@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import AccountLink from './components/AccountLink';
 import GoLink from './components/GoLink';
 import { useAccount } from './hooks/useAccount';
 import { useShopping } from './hooks/useShopping';
@@ -164,6 +165,7 @@ export default function App() {
             );
           })}
         </nav>
+        {account.on ? <AccountLink account={account} current={pathname === '/account'} /> : null}
       </header>
 
       <main>
