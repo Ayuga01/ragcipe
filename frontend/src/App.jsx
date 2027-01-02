@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import GoLink from './components/GoLink';
+import { useShopping } from './hooks/useShopping';
 import KitchenPage from './pages/KitchenPage';
 import { api } from './utils/api';
 import { withTransition } from './utils/motion';
@@ -10,9 +11,11 @@ import { useStoredState } from './utils/storage';
 
 const loadRecipesPage = () => import('./pages/RecipesPage');
 const loadSavedPage = () => import('./pages/SavedPage');
+const loadShoppingPage = () => import('./pages/ShoppingPage');
 const loadLibraryPage = () => import('./pages/LibraryPage');
 const RecipesPage = lazy(loadRecipesPage);
 const SavedPage = lazy(loadSavedPage);
+const ShoppingPage = lazy(loadShoppingPage);
 const LibraryPage = lazy(loadLibraryPage);
 
 // The server refuses more than this in one search.
@@ -32,6 +35,7 @@ const PAGES = [
   ['/', 'Kitchen'],
   ['/recipes', 'Recipes', loadRecipesPage],
   ['/saved', 'Saved', loadSavedPage],
+  ['/shopping', 'List', loadShoppingPage],
   ...(SHOW_LIBRARY ? [['/library', 'Library', loadLibraryPage]] : []),
 ];
 
@@ -50,6 +54,8 @@ export default function App() {
   const [profile, setProfile] = useStoredState('profile', restoreProfile, 'chefai_dietary_profile');
   const [recipes, setRecipes] = useStoredState('recipes', restoreRecipes);
   const [checks, setChecks] = useStoredState('checks', restoreChecks);
+  const shopping = useShopping();
+  const toBuy = shopping.items.filter((item) => !item.done).length;
   const [finding, setFinding] = useState(false);
   const [steps, setSteps] = useState([]); // the search steps started so far
   const [error, setError] = useState('');
@@ -64,6 +70,7 @@ export default function App() {
     // Ready before the first click, so page changes can animate.
     loadRecipesPage();
     loadSavedPage();
+    loadShoppingPage();
   }, []);
 
   const keepSwaps = useCallback((id, substitutions) => {
@@ -145,6 +152,9 @@ export default function App() {
             return (
               <GoLink key={path} to={path} aria-current={current ? 'page' : undefined} onMouseEnter={load} onFocus={load}>
                 {label}
+                {path === '/shopping' && toBuy ? (
+                  <span key={toBuy} className="site-nav__count">{toBuy}<span className="visually-hidden"> to buy</span></span>
+                ) : null}
               </GoLink>
             );
           })}
@@ -183,10 +193,12 @@ export default function App() {
                   onSwapsFound={keepSwaps}
                   onFind={findRecipes}
                   finding={finding}
+                  shopping={shopping}
                 />
               }
             />
-            <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} />} />
+            <Route path="/saved/:recipeId?" element={<SavedPage profile={profile} shopping={shopping} />} />
+            <Route path="/shopping" element={<ShoppingPage shopping={shopping} />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

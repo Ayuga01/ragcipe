@@ -37,7 +37,7 @@ function SaveButton({ state, swapped, waiting, onSave }) {
   );
 }
 
-export default function RecipesPage({ recipes, ingredients, profile, checks, setChecks, onSwapsFound, onFind, finding }) {
+export default function RecipesPage({ recipes, ingredients, profile, checks, setChecks, onSwapsFound, onFind, finding, shopping }) {
   const { state } = useLocation();
   const [saves, setSaves] = useState({});
   const [deal] = useState(() => Boolean(state?.search) && state.search !== lastDealt);
@@ -82,6 +82,7 @@ export default function RecipesPage({ recipes, ingredients, profile, checks, set
       setChecks={setChecks}
       ingredients={ingredients.map((item) => item.name)}
       onSwapsFound={onSwapsFound}
+      shopping={shopping}
       deal={deal}
       renderAction={({ id, recipe, swaps, waiting }) => {
         // Each set of swaps is a version of its own, so it can be saved too.

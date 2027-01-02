@@ -15,6 +15,7 @@ Recipes from what you already have. Type your ingredients or take a photo, say w
 - Respects allergies, diet, religious rules, cuisine and cooking time with fixed rules, not only the AI's word.
 - Scales the amounts to the number of people.
 - Suggests swaps for what you don't have, and rewrites the method when you use one.
+- Keeps a shopping list of what's missing, sorted by aisle, that you can tick off or send to a phone.
 - Answers questions about a recipe.
 - Saves recipes, with your swaps, for the browser you use.
 - Links recipes to the page they came from.
@@ -171,6 +172,7 @@ The recipes come from the [Wikibooks Cookbook](https://en.wikibooks.org/wiki/Coo
 4. Remove anything the photo got wrong, and set your diet, allergies and cuisine.
 5. Choose Find recipes.
 6. Open a recipe to see what to buy, possible swaps and the method, or ask a question about it.
+7. Add what's missing to the shopping list, and tick it off on the List page.
 
 ## Notes
 
