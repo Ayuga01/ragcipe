@@ -71,50 +71,52 @@
   break-inside: avoid;
 }
 
+.ingredient__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
 .ingredient label {
   display: flex;
+  flex: 1;
   gap: 0.75rem;
+  min-width: 0;
   padding-block: 0.625rem;
 }
 
-.ingredient__box {
+.ingredient__buy {
   display: grid;
   flex: none;
   place-items: center;
-  width: 1.625rem;
-  height: 1.625rem;
-  border: 2.5px solid var(--cobalt);
-  border-radius: 0.5rem;
-  background: var(--enamel);
-  color: #fff;
-  transition: background-color 0.15s, border-color 0.15s, scale 0.3s cubic-bezier(0.2, 2.4, 0.4, 1);
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--cobalt);
+  transition: background-color 0.15s, scale 0.2s cubic-bezier(0.2, 2, 0.4, 1);
 }
 
-.ingredient__box svg {
-  scale: 0;
-  transition: scale 0.25s cubic-bezier(0.2, 2, 0.4, 1);
-}
-
-.ingredient label:hover .ingredient__box {
+.ingredient__buy:hover:not(:disabled) {
   background: var(--butter);
 }
 
-.ingredient label:active .ingredient__box {
-  scale: 0.8;
+.ingredient__buy:active:not(:disabled) {
+  scale: 0.85;
 }
 
-.ingredient[data-ready] .ingredient__box {
-  border-color: var(--leaf);
-  background: var(--leaf);
+.ingredient__buy[aria-pressed='true'] {
+  background: var(--leaf-pale);
+  color: var(--leaf);
 }
 
-.ingredient[data-ready] .ingredient__box svg {
-  scale: 1;
+.ingredient__buy:disabled {
+  opacity: 0.35;
 }
 
-.ingredient input:focus-visible + .ingredient__box {
-  outline: 3px solid var(--cobalt);
-  outline-offset: 2px;
+.ingredients__buy {
+  margin-bottom: 1rem;
 }
 
 .ingredient__text {
